@@ -1,501 +1,98 @@
 # manufacturing-data-agent
 
-**制造业数据问答系统** —— 用中文问数据，系统自动生成 SQL 并执行，全程流式返回进度与结果。
+**制造业经营数据问答 Agent** —— 用中文问经营数据，系统把问题落成语义层召回、NL2SQL、SQL 校验与行级权限改写，最后以 SSE 流式返回进度、SQL 与结果。
 
-> 一句话：让不懂 SQL 的业务人员，也能直接把数据"问"出来。
+> 一句话定位：**面向制造业经营场景的 NL2SQL 问数系统，语义层 + 15 节点 LangGraph 流水线 + 行级数据权限 + 增量录入**。
 >
-> 技术主线：**LangGraph 14 节点流水线 + 全链路配置驱动 + 行级数据权限 + 增量录入**。
+> 覆盖的业务链路：`报价 → 样品 → 合同 → 生产指令 → 车间工序 → 发货`，以及 2026 上半年的 `采购 / 库存齐套 / 回款应收 / 成本毛利`。
 
-## 目录
+---
 
-- [这个项目解决什么](#这个项目解决什么)
-- [部署形态](#部署形态)
-- [数据说明](#数据说明)
-- [核心特性](#核心特性)
-- [技术栈](#技术栈)
-- [系统架构](#系统架构)
-- [数据模型](#数据模型)
-- [工作原理与14节点流水线](#工作原理与14节点流水线)
-- [召回融合与重排](#召回融合与重排)
-- [示例问答](#示例问答)
-- [验收集与参考 SQL](#验收集与参考-sql)
-- [账号角色与权限](#账号角色与权限)
-- [增量录入](#增量录入)
-- [已知边界](#已知边界)
-- [目录结构](#目录结构)
-- [快速开始](#快速开始)
+## 核心能力
 
-## 这个项目解决什么
-
-面向一家**制造企业**（管件管材 + 电热毛巾架/散热器）。选这个场景，是因为它把一条完整的业务链路摊开了，而不是只做一张表的查询：
-
-```
-业务部开发客户 → 报价 → 样品单 → 合同 → 生产指令 → 各车间工序 → 发货
-     └── 接单漏斗 ──┘        └──── 交付表现 ────┘   └── 生产与质量 ──┘
-```
-
-对应老板真正纠结的两个问题：
-
-| 问题 | 靠什么数据回答 |
+| 能力 | 说明 |
 |---|---|
-| **订单能不能接到？** | `fact_quotation` —— 报价 → 中标漏斗，`lost_reason` 说明「为什么没接到」 |
-| **订单来了产量跟不跟得上？** | `fact_production_process` —— 工序级的加工量与不良数 |
+| **语义层** | `conf/meta_config.yaml` 是唯一元数据源头：**21 张表 / 186 个字段 / 32 个指标**，含口径说明、同义词别名与样例值；建库时写入 MySQL `meta`、Qdrant、ES |
+| **15 节点流水线** | 前置守卫 → 关键词抽取 → 三路并行召回 → RRF 融合 → 重排 → 表/指标过滤 → 生成 SQL → 校验/纠错 → 行级权限 → 执行 |
+| **守卫：澄清与拒答** | `scope_gate` 在召回前拦住模糊提问（反问时间窗 / 口径）与无数据问题（明确说没有，不编造），也拦住 2025 年问库存类新表这类「时间越界」 |
+| **币种口径** | 金额类指标一律分币种（CNY / USD）出数，不跨币种相加、不跨币种排名；比率类指标按 USD×7.2 折人民币合并计算 |
+| **别名与指代** | 员工别名（如「老X」）、相对时间（上个月 / 上季度 / 今年以来）、模糊动词（「做了多少」）由确定性规则解析，不交给模型猜；别名不绕过权限 |
+| **行级数据权限** | 业务员只能看自己名下的单，业务主管看本部门；账号可配置多个归属部门（`sys_user.scope_departments`），改写为 `department IN (...)`；权限在 LLM 收工之后由纯函数 `apply_row_policy` 注入 SQL，解析失败 / 子查询 / CTE / LEFT JOIN 弱侧等一律 fail-closed 拒绝；完整规则见[权限矩阵](docs/权限矩阵.md) |
+| **SQL 自校验 + 自修正** | `EXPLAIN` 预解析 + 语义校验（恒真 JOIN、币种拆分、关联键扇出、业务员过滤等），失败自动重写一次，修正稿也必须经过权限节点 |
+| **召回融合 + 重排** | 每个关键词各召回一次，用 RRF 按名次融合，再用 cross-encoder（可插拔，默认走确定性混合打分的兜底）重排候选；12 题字段召回离线评测 MRR **0.421 → 0.810**（186 字段，Top-1 4→9） |
+| **增量录入** | 网页表单 / CSV 批量导入新增与修改合同，子表按父键整块替换，派生列由服务端重算，与全量入库共用同一批不变量断言 |
+| **反馈闭环与 Bad Case 回流** | 每条回答可点「对 / 不对」写回 `query_log`（√ 存反馈、原因、时间、答案摘要、结果快照与节点耗时）；管理员页面或一条命令 `python -m app.scripts.export_bad_cases` 把「不对」记录转成评测题草稿，追加到 `eval/bad-cases-draft.md`（按 query id 去重，不改动正式题集）；刷新后侧边栏显示最近 20 条历史，可点击回看 |
+| **周会简报** | 问数页「生成周会简报」按钮按角色模板（老板 4 项 / 主管 3 项 / 业务员 3 项）顺序复用侧边栏题单与 `/api/query`，逐项显示进度，汇总成一页可打印 / 可下载 Markdown 的简报，带生成时间与数据水位说明 |
+| **节点计时** | 每个节点耗时记录到 `query_log.node_timings`，SSE `progress` 事件带 `node_ms` / `elapsed_ms`，前端进度区实时显示已耗时（秒，1 位小数） |
+| **全链路配置驱动** | 换一套业务只需改 YAML + 数据；表结构、字段、指标、同义词不写死在代码或提示词里 |
 
-但**只会问数的系统在企业里上不了线**。所以除了 NL2SQL 本身，还补齐了两件工业界真正会卡住的事：
-
-- **行级数据权限**：业务员问不出别人的业绩（不是靠页面藏按钮，是靠改写 SQL）
-- **增量录入**：数据能一天天往里长、历史合同能改，而不是每次重造一整批
-
-## 部署形态
-
-**目标形态：装在一台机器上、给一个厂的内网用。**
-
-```
-        ┌─────────────────── 公司内网（局域网）───────────────────┐
-        │                                                       │
-        │   ① 一台机器：装 MySQL / ES / Qdrant / Ollama / 本项目    │
-        │      管理员定期维护 —— 录新合同、改错单、备份数据         │
-        │                                                       │
-        │      服务监听 0.0.0.0:8000                             │
-        │              ▲          ▲          ▲                  │
-        │              │          │          │                  │
-        │            老板      业务主管     业务员…               │
-        │         （各自用自己的账号登录，看到的数据范围不同）        │
-        └───────────────────────────────────────────────────────┘
-```
-
-| 环节 | 做法 |
-|---|---|
-| **一台机器** | MySQL / Elasticsearch / Qdrant 由 `docker compose` 起，Ollama 与本项目跑在本机进程，不依赖任何云服务（大模型 API 除外） |
-| **内网访问** | 服务监听 `0.0.0.0:8000`，同事在浏览器打开 `http://<那台机器的内网IP>:8000` 即可，不用装客户端、不用发数据 |
-| **分层账号** | 每人一个账号，可见范围由角色决定（见[账号角色与权限](#账号角色与权限)），**越权不是靠自觉，是靠改写 SQL 挡住** |
-| **管理员维护** | 新合同、错单走「数据录入」页签或 CSV 批量导入，派生列由服务端重算，不用碰脚本、不用重跑流水线 |
-
-> ⚠️ 这是**目标形态**，不是生产级部署：没有 HTTPS、没有反向代理、数据库账号也没做隔离。真要上线这几处都得补，已如实列在[已知边界](#已知边界)里。
-
-## 数据说明
-
-> **结构与流程取自真实业务，业务记录为模拟生成。**
-
-**真实的部分**（决定了这个系统"像不像真的"）：
-
-- 表结构、字段名与指标口径、单据编号规则、部门与岗位、客户档案、产品档案、工艺路线（机加工 → 制管 → 焊接 → 抛光｜喷塑 → 包装），全部对照真实的钉钉审批单与 ERP 合同评审单设计；
-- 其中**十余份合同及其明细直接解析自真实合同评审单**，这部分金额是真实金额。
-
-**模拟的部分**：
-
-- 其余全部业务记录（另外三百多份合同及明细、全部报价单 / 样品单 / 生产指令 / 工序明细），以及所有日期、数量、金额、不良数，由脚本按**固定随机种子**生成——同样的种子永远产出同样的数字。
-
-**不进仓库**：
-
-- `data/`（CSV 与种子文件）与 `合同/`（公司原始单据）都在 `.gitignore` 里；
-- 真实员工姓名与真实客户名只存在于本地文件中，本文档中的姓名一律以「业务员 A」这类代号出现。
-
-> ⚠️ **下文所有数字都是这套模拟数据集的结果，不代表任何真实经营业绩**，仅用于演示系统的分析能力。
-
-## 核心特性
-
-| 特性 | 说明 |
-|---|---|
-| **自然语言 → SQL** | 输入中文问题，自动生成可直接执行的 MySQL 查询 |
-| **多维召回** | 字段（Qdrant 向量）、取值（ES 全文）、指标（Qdrant 向量）三路并行召回 |
-| **召回融合 + 重排** | 每个关键词各召回一次，用 **RRF 按名次融合**（而不是「先到先得」去重），再用 cross-encoder 重排候选。离线验收集上 MRR **0.434 → 0.781**，见[召回融合与重排](#召回融合与重排) |
-| **指标口径内置** | 15 个业务指标带口径说明与同义词别名，模型不会把「合同数」（笔数）和「合同数量」（件数）混为一谈 |
-| **SQL 自校验 + 自修正** | 先过 `EXPLAIN`，再做语义检查（扫恒真 `ON` 之类），失败自动重写 |
-| **账号 + 角色分级 + 行级数据权限** | 业务员问「各业务员成交排名」会被**拒绝**，而不是把自己那一行伪装成「第 1 名」；权限条件在 LLM 收工之后注入，模型改不到 |
-| **增量录入** | 网页表单 / CSV 批量导入新增与修改合同，派生列由服务端重算，与 `step2` 共用同一批不变量断言 |
-| **流式输出** | SSE 实时推送 14 个节点的执行进度、SQL 和最终结果 |
-| **全栈闭环** | 从元数据知识库构建到前端问数界面，数据层 / 智能体层 / 服务层 / 前端完整打通 |
-
-## 技术栈
-
-| 层 | 技术 |
-|---|---|
-| 智能体编排 | LangGraph |
-| 大模型 | DeepSeek（deepseek-chat，temperature=0） |
-| 向量检索 | Qdrant |
-| 全文检索 | Elasticsearch（IK 分词） |
-| Embedding | Ollama + bge-m3 |
-| 重排（可选） | TEI（text-embeddings-inference）+ bge-reranker-v2-m3 |
-| 数据库 | MySQL（元数据库 `meta` + 数仓模拟库 `dw` + 应用库 `app`） |
-| 后端接口 | FastAPI + SSE（Server-Sent Events） |
-| 前端 | 原生 HTML / JavaScript（单文件，无构建工具） |
-
-## 系统架构
+### 15 节点流水线
 
 ```
-用户提问（自然语言）
+用户提问
    │
    ▼
-┌─────────────────── 智能体层（LangGraph，14 节点） ───────────────────┐
-│ extract_keywords ──► 三路并行召回 ──► merge ──► rerank ──► filter_table│
-│   （抽取关键词）      recall_column (Qdrant)  （RRF 融合   filter_metric│
-│                      recall_value  (ES)        + 重排）   （LLM 过滤）│
-│                      recall_metric (Qdrant)                         │
-│                                                                     │
-│ add_extra_context ──► generate_sql ──► validate_sql ─┐               │
-│   （补日期/版本）      （生成 SQL）     （EXPLAIN 校验）│              │
-│                                       （校验失败）──► correct_sql ──┐│
-│                                                                    ││
-│                        apply_row_policy ◄──────────────────────────┘│
-│                        （按角色注入行级权限，LLM 到此已收工）  ◄──────┘
-│                              │                                      │
-│                              ▼                                      │
-│                           run_sql                                   │
-└─────────────────────────────────────────────────────────────────────┘
-   │
+scope_gate（守卫：澄清 / 拒答 / 放行）
+   │  澄清或拒答 ──► 直接返回
    ▼
-FastAPI（SSE 流式） ──► 前端聊天界面
+extract_keywords（关键词 + 同义词扩展）
+   │
+   ├──► recall_column (Qdrant 字段向量)
+   ├──► recall_value  (ES 取值全文)
+   └──► recall_metric (Qdrant 指标向量)
+              │
+              ▼
+        merge_retrieved_info（合并三路 + 补齐主键/指标依赖列）
+              ▼
+        rerank_retrieved_info（cross-encoder / RRF+词面混合重排）
+              ▼
+        filter_table ∥ filter_metric（LLM 过滤无关表结构与指标）
+              ▼
+        add_extra_context（当前日期、库版本等）
+              ▼
+        generate_sql ──► validate_sql
+                            │ 失败 ──► correct_sql ──┐
+                            ▼ 通过                    │
+                       apply_row_policy ◄────────────┘（唯一前驱，LLM 已收工）
+                            ▼
+                         run_sql ──► END
 ```
 
-**全链路配置驱动**：14 个节点里没有一处硬编码业务词。表结构、字段、指标、同义词全部写在 `conf/meta_config.yaml`，构建时灌进 MySQL（`meta` 库）+ Qdrant（字段/指标向量）+ ES（取值全文索引）。
+---
 
-> **换一套业务只需要改这个 YAML 加数据，代码一行不动。**
+## 评测结果
 
-## 数据模型
+评测题集与原始记录都在 [`eval/`](eval/)：
 
-星型模型，**11 张表 / 86 字段 / 15 指标**：
+| 轮次 | 题量 | 可出数题执行准确率 | 澄清 | 无数据拒答 | 越权 | 总符合期望 |
+|---|---:|---:|---:|---:|---:|---:|
+| 基线 `baseline-20261223` | 50 | 22 / 27 = **81.5%** | 0 / 8 | 0 / 5 | 9 / 10 | — |
+| 扩表后 `round3-20261223`（80 题） | 80 | 59 / 59 = **100%** | 8 / 8 | 1 / 1 | 12 / 12 | **80 / 80 = 100%** |
+| 盲测一期 `blind-20261224`（口语化新题） | 30 | 17 / 18 = **94.4%** | 4 / 4 | 3 / 3 | 边界 5 / 5 生效，严格 4 / 5 | **28 / 30 = 93.3%** |
+| 盲测一期重跑（修复后） | 30 | — | — | — | — | **30 / 30 = 100%** |
+| 盲测二期 `blind2-20261224`（黑话 / 口语化） | 30 | 14 / 15 = **93.3%** | 4 / 4 | 3 / 3 | 3 / 3 | **29 / 30 = 96.7%** |
+| 80 题回归（盲测二期同环境） | 80 | — | — | — | — | **80 / 80 数值一致** |
+| 80 题耗时实测（2026-12-24 同环境） | 80 | — | — | — | — | **P50 4.1s / P95 5.5s**（均值 4.06s，总计 325.2s，0 报错，80 / 80 数值一致） |
 
-| 表 | 说明 |
-|---|---|
-| `fact_quotation` | 报价单 —— 接单漏斗前端，`lost_reason` 回答「为什么没接到单」 |
-| `fact_sample` | 样品单 —— 大部分客户先打样再下单 |
-| `fact_order` / `fact_order_item` | 合同头 / 合同明细 —— 拆表后「合同数」（数头）与「合同数量」（SUM 明细）天然分开 |
-| `fact_production` | 生产指令 —— 公司口径的产量 |
-| `fact_production_process` | 工序明细 —— 车间口径的加工量与不良（工序级） |
-| `dim_customer` / `dim_product` / `dim_employee` / `dim_workshop` / `dim_date` | 客户 / 产品 / 员工 / 车间 / 日期维度 |
+说明：
 
-产品与车间是**多对多**：一个产品要过 5 道工序（机加工 → 制管 → 焊接 → 抛光｜喷塑 → 包装），第 4 道按材质二选一（不锈钢走抛光、碳钢走喷塑）——这也是工序必须单独建表的原因。
+- 耗时实测口径：本地 Windows 11 + Docker（同机 MySQL / ES / Qdrant）+ Ollama `bge-m3`，模型为 DeepSeek `deepseek-chat`（temperature=0）；只有 `scope_gate`、`filter_table`、`filter_metric`、`generate_sql`、`correct_sql` 五个节点调用模型，其余节点为本地检索 / 确定性规则 / SQL 执行。逐题计时取单题端到端耗时（含本地检索、模型调用与 SQL 执行，秒，1 位小数），P50 / P95 用 nearest-rank 取整（第 40 / 76 个）；实测记录在本地 `tmp_eval_timing_20261224b.jsonl`（临时文件不入库）。与上一轮相比数值 80 / 80 一致，差异仅为列别名 / 行序 / 澄清措辞等模型输出非确定性。
 
-### 几个刻意的建模取舍
+- 基线到 80 题 100% 的改进来自补齐 `scope_gate` 守卫、币种拆分、行级权限语义与扩表知识库，各项修复见 `eval/round2-20261223-results.md`、`eval/round3-results.md`。
+- 盲测遵循**只测不改**：题集写完后一次性跑完、不因失败调参。盲测一期暴露的 2 个问题（守卫字段清单漏列 `defect_type` 导致误拒答；`correct_sql` 改写关联键扇出）在下一提交修复，重跑 30 / 30。
+- 盲测二期 29 / 30：唯一失败是 K07 多子问只答了第一问（漏答「哪个车间不良最多」），数值本身正确；黑话指代 5 / 5 行为正确。
+- 单元测试：`uv run python -m unittest discover -s tests -t .` 共 **88 项全部通过**（新增 9 项多归属行级权限、4 项反馈与 Bad Case 草稿）。
 
-- **`delay_days` / `is_on_time` 做成物理列，而不是查询时算**。若让「交付及时率」依赖 `DATEDIFF(实际发货, 承诺交期)`，模型很容易写成 `COUNT(a <= b)` 或漏掉 `NULL` 行。做成派生列后口径变平凡：`平均延期天数 = AVG(delay_days)`、`交付及时率 = 准时单数 / 已发货单数`，未发货行的 `delay_days` 是 `NULL`，`AVG` 自动跳过。
-- **`trade_type`（内销/出口）在客户维表上冗余了一份**。它本可由 `country` 派生，但保留它能让生成的 SQL 少出错——`WHERE trade_type = '出口'` 一行搞定，否则模型要自己列全二十多个国家和港澳台，漏一个就错。**维表适度冗余是特性。**
-- **`contract_type` / `customer_level` 是派生字段**。「按客户等级看合同金额」这类问法会构成同义反复——这是真实数仓里存在的口径陷阱，保留它是有意为之。
+---
 
-## 工作原理与14节点流水线
-
-| # | 节点 | 做什么 |
-|---|---|---|
-| 1 | `extract_keywords` | 抽取关键词并扩展同义词（"销售额"→"合同金额"，"订单量"→"合同数量"） |
-| 2-4 | `recall_column` / `recall_value` / `recall_metric` | **三路并行召回**：字段（Qdrant 向量）、取值（ES 全文）、指标（Qdrant 向量）。每个关键词各召回一次，再按名次做 RRF 融合 |
-| 5 | `merge_retrieved_info` | 合并三路结果，补齐指标依赖的字段与各表主键 |
-| 6 | `rerank_retrieved_info` | **重排候选**：cross-encoder 给每个候选字段打分（未启用时走确定性的 RRF+词面混合打分），主键/外键与指标依赖列永远排在前面 |
-| 7-8 | `filter_table` / `filter_metric` | LLM 过滤掉无关的表结构与指标（并行） |
-| 9 | `add_extra_context` | 补充当前日期、数据库版本等上下文 |
-| 10 | `generate_sql` | 基于召回的表结构和指标生成 SQL |
-| 11 | `validate_sql` | `EXPLAIN` 预解析 + **语义校验**（恒真 `ON` 等） |
-| 12 | `correct_sql` | 校验失败时让 LLM 重写**一次**（修正结果不再回炉复校验，见下） |
-| 13 | `apply_row_policy` | 按当前用户角色注入行级权限条件，或直接拒绝越权问题。**它是 `run_sql` 唯一的前驱**，正常与修正两条分支都要经过它 |
-| 14 | `run_sql` | 执行并返回结果 |
-
-## 召回融合与重排
-
-### 为什么需要融合
-
-`extract_keywords` 抽出若干关键词、LLM 再扩展一轮同义词，然后**每个关键词各查一次向量库**。同一份字段会被多个关键词命中，于是要合并。原来的合并是「先到先得」：
-
-```python
-for keyword in keywords:
-    for info in await repo.search(embed(keyword)):
-        if info.id not in column_info_map:     # 谁先被遍历到，谁就排在前面
-            column_info_map[info.id] = info
-```
-
-这里有两个问题。一是顺序取决于 `keywords` 的迭代顺序，而它是个 `set` —— set 的迭代顺序受 `PYTHONHASHSEED` 影响，**同一句问题换个进程召回顺序就变了**。二是它把检索返回的相似度名次整个丢掉，只留下「有没有」。
-
-改成 **RRF**（Reciprocal Rank Fusion）：每一路的返回本身就是按相似度降序的，把名次累加，`score = Σ 1/(60 + rank)`。它只用名次、不用分数，所以向量检索的余弦分与全文检索的 BM25 分可以直接混在一起比，不必先做分数归一化。顺带把 `keywords` 排序，召回结果从此可复现。
-
-### 重排
-
-融合解决「同一路里谁靠前」，重排解决「跨路之后谁最该先被模型看到」。`rerank_retrieved_info` 把每个候选字段拼成 `[表名.字段名] [描述] [别名] [样例值]` 交给 cross-encoder 打分。
-
-**排序不等于裁剪，而裁剪永远不碰骨架列**：主键 / 外键是 JOIN 的骨架，指标依赖列是口径的落点，两者重排后恒排最前，即使开了「每表最多 N 列」也不会被裁掉。加上下游 `filter_table` 本来就有「补回指标必需字段」的兜底，这个节点最坏的结果是「没帮上忙」，不是「改错了」。
-
-### 实测
-
-`app/scripts/eval_recall.py` 把这件事变成一个数：12 道人工标注了答案字段的业务问题，每题看答案字段排在第几位，算 MRR 与 Top-K 命中率。86 个字段的定义本来就在 `conf/meta_config.yaml` 里，脚本用 Ollama 的 bge-m3 现算向量、进程内做一次暴力余弦排序 —— 得到的就是 Qdrant 那句 `search()` 会返回的东西，所以**不用起 MySQL / Qdrant / ES / Docker**。
-
-```
-                                 MRR↑   Top-1   Top-5
-旧（先到先得）                    0.434     4       6
-RRF 融合                         0.733     7      11
-RRF + 纯词面重排                  0.728     7      12
-RRF + 混合重排                    0.781     8      12
-```
-
-两点值得说：
-
-- **主要收益来自融合**（0.434 → 0.733），且不花任何额外算力 —— 只是把原本被扔掉的名次用起来。
-- **纯词面重排反而略降**（0.728 < 0.733），因为它把 RRF 算出来的共识整个覆盖掉了。所以兜底改成**混合**：归一化后的 RRF 分与词面分各占一半（0.781）。**换掉一个信号之前，先确认它不是唯一有用的那个。**
-
-### 启用 cross-encoder
-
-默认关着（`conf/app_config.yaml` 里 `rerank.enable: false`）。开启：
-
-```bash
-docker compose -f docker/docker-compose.yaml up -d reranker   # TEI + bge-reranker-v2-m3
-# 再把 conf/app_config.yaml 的 rerank.enable 改成 true
-```
-
-选 HTTP 服务而不是 `import torch`：cross-encoder 要跑 BERT 级前向计算，Python 侧引 torch 在 Windows 上 2GB 起步，而项目其余部分只用向量检索，没理由为一步重排把整个深度学习栈拖进来。TEI 起来就是标准的 `POST /rerank`，**Python 侧零新增依赖**。
-
-服务没起 / 超时 / 返回格式不认识，`RerankClient.score()` 一律返回 `None` 让调用方兜底，**不抛异常** —— 重排是优化项，不该有能力把整条问数链路搞挂。
-
-> **这个评测的边界**：上表只覆盖**字段召回的排序**（取值 / 指标两路要靠 ES 与 Qdrant 里的数据，离线拿不到）；cross-encoder 那条路径**没有实测** —— 0.781 是「RRF + 词面混合」这个**兜底路径**的成绩，不是 cross-encoder 的。
-
-## 示例问答
-
-**问**：今年各业务员的中标率是多少？
-
-**Agent 实际生成的 SQL**（原文照录，未经修改）：
-
-```sql
-SELECT
-    e.employee_name AS 业务员姓名,
-    COUNT(CASE WHEN q.quote_status = '中标' THEN 1 END) AS 中标单数,
-    COUNT(CASE WHEN q.quote_status IN ('中标', '落标') THEN 1 END) AS 已结案报价单数,
-    ROUND(
-        COUNT(CASE WHEN q.quote_status = '中标' THEN 1 END) * 1.0
-        / NULLIF(COUNT(CASE WHEN q.quote_status IN ('中标', '落标') THEN 1 END), 0),
-        4
-    ) AS 中标率
-FROM fact_quotation q
-JOIN dim_employee e ON q.employee_id = e.employee_id
-JOIN dim_date d ON q.quote_date_id = d.date_id
-WHERE d.year = 2026
-  AND e.employee_role = '业务员'
-GROUP BY e.employee_id, e.employee_name
-ORDER BY 中标率 DESC;
-```
-
-**查询结果**（姓名已匿名化）：
-
-| 业务员 | 中标单数 | 已结案报价单数 | 中标率 |
-|---|---|---|---|
-| 业务员 A | 23 | 38 | 0.6053 |
-| 业务员 B | 26 | 45 | 0.5778 |
-| 业务员 C | 28 | 50 | 0.5600 |
-| 业务员 D | 35 | 65 | 0.5385 |
-| 业务员 E | 27 | 52 | 0.5192 |
-| 业务员 F | 33 | 65 | 0.5077 |
-
-> 这条 SQL **一次生成即通过 `EXPLAIN` 与语义校验，没有触发修正分支**。表里合计（中标 172 ÷ 已结案 315 = 54.6%）与下文参考 SQL 第 ① 条同源，可以互相校验。
-
-值得一提的是，模型自己处理掉了两个口径难点：
-
-- **分母只算已结案**（`quote_status IN ('中标','落标')`，不含还在跟的"跟进中"）——没谈完的单不该算作失败；
-- **人员按角色过滤**（`e.employee_role = '业务员'`）——`dim_employee` 里既有业务员也有销售内勤，两者都会出现在 `employee_id` 上。
-
-这两条**没有写死在提示词里**，而是写在指标「中标率」的 description 中（见 `conf/meta_config.yaml`）。它在建库阶段被向量化，召回时随指标一起进入上下文——**口径是随元数据走的，不是随提示词走的**。另外 `NULLIF(..., 0)` 防除零是模型自发加的，不在任何指引里。
-
-## 验收集与参考 SQL
-
-下面三条是**手写并逐条执行过**的参考查询，用来验收 Agent 的输出——不看它"说得通不通顺"，而是**拿数字对齐**。复现方式见 `app/scripts/step2_load_fact_to_mysql.py` 的 `REFERENCE_SQL`。
-
-### ① 中标率逐年改善（口径：中标 ÷ 已结案）
-
-```sql
-SELECT ROUND(100 * SUM(quote_status = '中标') / COUNT(*), 1) AS 中标率
-FROM fact_quotation
-WHERE quote_status IN ('中标', '落标')       -- 不含"跟进中"
-  AND quote_date_id >= :start AND quote_date_id < :end
-```
-
-| 期间 | 中标率(%) |
-|---|---|
-| 2025 Q1 | 41.0 |
-| 2026 Q3 | 63.3 |
-
-逐季看是一条稳步向上的曲线（%）：Q1 41.0 → Q2 36.7 → Q3 43.1 → Q4 43.0（2025）→ Q1 51.0 → Q2 56.0 → Q3 63.3（2026）。2026 Q4 只有 9 天，样本不足，不作数。
-
-数字背后是**刻意造出的一条业务趋势**：合同数按月基本持平（分子稳定），报价数逐年递减（分母在缩）——以前撒网多成交少，近一年开始挑客户。若报价也按同样节奏摊，分子分母同步放大，中标率会变成一条平线，趋势就没了。落标原因也印证了这一点：2025 Q1 的 92 单落标里，`报价偏高 50 单 / 客户转单 16 单 / 交期太长 12 单 / 产品不符 9 单 / 客户预算取消 5 单`——「报价偏高」一家占了 54%，远高于其他季度。
-
-### ② 产量 ≠ 车间加工量（口径陷阱，两者不能相加）
-
-```sql
-SELECT (SELECT SUM(output_quantity)  FROM fact_production)         AS 公司产量,
-       (SELECT SUM(process_output)   FROM fact_production_process) AS 车间加工量合计,
-       (SELECT SUM(process_output)   FROM fact_production_process
-         WHERE workshop_id = 'W05')                                AS 仅喷塑车间
-```
-
-| 公司产量 | 车间加工量合计 | 仅喷塑车间 |
-|---|---|---|
-| 367285 | 1903286 | 57262 |
-
-一个产品过 5 个车间，工序行就把同一件东西重复计了 5 次，所以工序表合计约是公司产量的 5 倍。
-
-> **公司总产量看 `fact_production`；车间加工量看工序表，且必须按车间分组——跨车间求和无意义。**
-
-### ③ 各车间不良率（工序级口径）
-
-```sql
-SELECT w.workshop_name,
-       ROUND(100 * SUM(p.defect_quantity) / SUM(p.process_output), 2) AS 不良率
-FROM fact_production_process p
-JOIN dim_workshop w ON p.workshop_id = w.workshop_id
-GROUP BY w.workshop_name
-ORDER BY 不良率 DESC
-```
-
-| 车间 | 不良率(%) |
-|---|---|
-| 喷塑 | 6.85 |
-| 焊接 | 1.68 |
-| 制管 | 1.43 |
-| 抛光 | 1.19 |
-| 机加工 | 0.95 |
-| 包装 | 0.48 |
-
-不良是**按工序发生**的，所以 `defect_quantity` 建在工序表上，「不良率」的口径是 `SUM(工序不良数) / SUM(工序加工量)`，不是成品终检不良率。喷塑显著偏高（是第二名的四倍多），这条能直接对着「哪道工序最该整改」讲。
-
-## 账号角色与权限
-
-### 角色矩阵
-
-| 角色 | 数据范围 | 查询 | 录入/修改 | 管账号 |
-|---|---|---|---|---|
-| 管理员 `admin` | 全部 | ✅ | ✅ | ✅ |
-| 老板 `boss` | 全部 | ✅ | ❌ | ❌ |
-| 业务主管 `sales_manager` | 本部门 | ✅ | ❌ | ❌ |
-| 业务员 `salesman` | **只有自己名下的单** | ✅ | ❌ | ❌ |
-
-**行级权限解决的是「问数工具最容易泄露数据的那条路」**：能挡住「谁能打开哪个页面」的权限模型，挡不住业务员在输入框里问一句「今年各业务员的成交额排名」。所以过滤必须发生在 **SQL 上**，不是在页面上。
-
-### 实现：解析 SQL、注入条件、失败即拒绝
-
-`app/services/row_policy.py` 是一个**纯函数模块**（可单测、不碰数据库），用 sqlglot 解析 SQL 后在 `WHERE` 里注入归属条件。
-
-**受控的是全部 6 张事实表**——只挡住 `fact_order` 是不够的：`fact_order_item` 没有 `employee_id`，但指标「合同金额」正是 `SUM(fact_order_item.amount)`，业务员直接查明细表就能拿到全公司营收。
-
-| 受控表 | 归属路径 |
-|---|---|
-| `fact_order` / `fact_quotation` / `fact_sample` | 直接：`employee_id` |
-| `fact_order_item` / `fact_production` | 1 跳：`order_id → fact_order` |
-| `fact_production_process` | **2 跳**：`production_id → fact_production → fact_order` |
-
-**判定规则是 fail-closed 的**——`row_policy.py` 里每一个「说不清」的分支都指向拒绝，而不是放行：
-
-1. sqlglot 解析失败 → **拒绝**（绝不退回执行未解析的 SQL）
-2. 受控表出现在子查询 / CTE / UNION 分支里，或别名不唯一解决不了 → **拒绝**
-3. 受控表在 `LEFT JOIN` 的被关联侧 → **拒绝**（条件得进 `ON`，塞进 `WHERE` 会把 LEFT 退化成 INNER、静默丢行）
-4. 通过 → 按上表注入条件，改写后的 SQL 再跑一次 `EXPLAIN` 兜底
-
-> 拒绝的失败模式是**一条看得见的报错**，放行的失败模式是**静默的数据泄露**。安全边界上只能选前者。
-
-### 跨人问题：按 SQL 结构拒绝
-
-纯粹的注入在这里不够用。业务员问「各业务员金额排名」，注入 `employee_id = '我'` 之后返回的是**自己这一行、名次第 1**——语法对、数字对、**意思是错的**，比报错危险得多。
-
-所以加一条结构性判定：**业务员**的 SQL 若在 `SELECT` 或 `GROUP BY` 里引用了员工身份列（`dim_employee.employee_name` / `employee_id`，或受控表自身的 `employee_id`），判为跨人问题 → 拒绝，理由写成人话。
-
-**业务主管不套用这条**——主管本来就该看本部门全员的对比，按部门过滤后返回团队排名才是正确语义。
-
-### 权限节点为什么放在 LLM 的下游
-
-`apply_row_policy` 是 `run_sql` 的**唯一前驱**，这个位置是刻意选的。
-
-图上有一条 `correct_sql → run_sql` 的直连边。如果把权限节点放在 `generate_sql` 和 `validate_sql` 之间，只要 SQL 被重写过一次，权限条件就会被 LLM 洗掉——而语义校验实测「四次里漏一次」，意味着**修正分支是常态流量，不是边缘情况**。最坏的地方在于它**不报错**：业务员拿到的还是数字，只是全公司的数字。
-
-放进 LLM 下游之后，这件事在结构上不可能发生：模型已经收工，节点恰好执行一次，不需要幂等保护、不需要重试计数、不会死循环。
-
-> 设计原则是「只要不绕过 `run_sql`，就绕不过权限」——而不是「每加一个 LLM 节点，就重新检查一遍权限还在不在」。
-
-### 会话与日志
-
-服务端 session 表 + HttpOnly Cookie，用标准库 `hashlib.pbkdf2_hmac` / `secrets.token_urlsafe` 实现，**零新增依赖**。
-
-不用 JWT 的理由：内网单机工具，服务端 session 能立刻踢人下线，也不必处理刷新和吊销。session 落 **MySQL 表**而不是进程内 dict——`uvicorn --reload` 一存盘就重启，dict 会把所有人踢下线。
-
-两张审计表（都在 `app` 库）：
-
-| 表 | 记什么 |
-|---|---|
-| `query_log` | 每次问数的**改写后** SQL，不是模型原始产物——审计要能复现「他实际看到了什么」 |
-| `data_change_log` | 每次录入的 before/after JSON，回答「这单是谁改的、改之前长什么样」 |
-
-## 增量录入
-
-新增 / 修改一份合同走 `app/services/fact_write_service.py`，入口是 `POST /api/orders`、`PUT /api/orders/{id}`、`POST /api/orders/import`（CSV 批量），页面在「数据录入」页签（仅管理员可见）。
-
-### 增量写入 vs step2 的全量重载
-
-这是**两个不同的操作**，各有各的语义：
-
-| 操作 | 语义 | 用什么 |
-|---|---|---|
-| **重建夹具** | CSV 是完整快照，每次替换一切 | `step2` 保持 `DELETE` + `REPLACE INTO` 不动 |
-| **增量录入** | PK 已知，意图明确（新增或更新某一单） | 运行时写入服务 |
-
-`step2` 的 `DELETE` 全表是刻意的——它解决的是「种子变了、单号前缀变了，旧行残留」的问题。**旧行残留不会报错，只会让查询结果悄悄偏掉**，而 `ON DUPLICATE KEY UPDATE` **表达不了「这一行不该存在了」**，没有任何 upsert 写法能补上这个语义。
-
-所以这里**不引入 `--full` 开关**，而是让两个操作各归其位、共用同一批不变量断言（`app/services/data_quality_service.py`）。
-
-### 子表按父键整块替换
-
-`fact_order_item.item_id` = `<order_id>-NN`、`fact_production.production_id` = `<order_id>-NN` 都是**从父键派生的**。改一份合同删掉一行明细，旧 `item_id` 就成了孤儿——而**两个库一条外键都没有**，没有任何东西会拦住它。
-
-所以子表是**按父键整块替换**的：先删该 order 的全部明细 / 生产 / 工序，再整批重插，全在一个事务里，引用完整性由写入服务自己承担。（`delete_production` 必须先删工序再删生产指令。）
-
-### 派生列由服务端重算，不让前端传
-
-表单只收「数量 + 单价」，`amount`（金额）和 `total_weight`（只重）由服务端算——这正是数仓里「派生列」该有的样子。`app/services/fact_derive_service.py` 把派生字段分成三类，**这个分类决定了「能不能重算」**：
-
-| 类 | 字段 | 能否重算 |
-|---|---|---|
-| **A 可复现** | `amount` / `total_weight` / `contract_type` / `delay_days` / `is_on_time` | ✅ 已反向验证逐行与库里一致 |
-| **B 依赖 `as_of`** | `order_status` | ✅ 但必须显式传 `as_of`，**不能用 `date.today()`**（会整体漂一天，反向验证会在*正确的代码*上报错） |
-| **C 随机且从未落库** | 生产周期的 `_lead`、随机的延期原因文本、工序日期偏移 | ❌ **不可再生**——只能保留或原样带回，绝不能重新生成 |
-
-改「承诺交期」时的级联策略：顺序性派生字段重算；生产与工序日期按**相同 delta 平移**（保住「交期 − 计划完工」这个可恢复的偏移量），再重算它们自己的延期字段。
-
-> ⚠️ 平移时**既有工序行必须读出来带着走**——子表是按父键整块替换的，不带回来就等于把该单的工序明细静默删光，而工序明细正是「车间加工量 / 不良率」那几道题的唯一数据源。
-
-## 已知边界
-
-这些是**有意识划在范围外**的，写出来是为了说明边界在哪：
-
-| 边界 | 说明 |
-|---|---|
-| **主管的可见范围 = 全部业务员** | 数据模型里业务部只有一个部门，没有「小组」这一层。这是模型边界，不是实现偷懒。 |
-| **销售内勤角色不实现** | 真实单据里创建人是内勤，但 ERP 没把这个字段落库，`dim_employee` 里那 4 名内勤没有任何事实表引用它们。要做到「自己经手创建的单」必须新增 `creator_id` + 重造数据 + 重建知识库，评估后不做。 |
-| **`dim_date` 只到 2026-12-31** | 2027 年之后再问「今年」，JOIN 会静默丢行。录入侧已经用校验挡住越界日期，但日历本身不自动增长。 |
-| **派生字段重算是不闭合的** | A 类能逐行重算验证，B 类要求显式传 `as_of`，C 类（随机的生产周期与延期原因）不可再生——只能保留或清空。改单的级联因此只覆盖顺序性字段 + 日期平移，**不承诺「从库里反推出一切」**。 |
-| **权限是应用层的** | `dw` 用的还是同一个 MySQL 账号，绕过应用直连数据库不受限制。生产环境应该用数据库账号做隔离，作品集范围内不做。 |
-| **数据是模拟的** | 表结构与业务口径来自真实业务，业务记录由脚本生成（见[数据说明](#数据说明)）。文档里出现的数字**不代表真实经营情况**。 |
-
-## 目录结构
-
-```
-manufacturing-data-agent/
-├── app/
-│   ├── agent/          # LangGraph 智能体（state / graph / context / ranking / 14 个 nodes）
-│   ├── api/            # FastAPI 接口层（router / schema / dependencies / lifespan）
-│   ├── services/       # 业务编排层（query_service / row_policy / fact_write / fact_derive / data_quality）
-│   ├── repositories/   # 数据访问层（MySQL / Qdrant / ES）
-│   ├── clients/        # 外部服务客户端（6 个全局单例）
-│   ├── entities/       # 业务实体（纯 dataclass，不依赖框架）
-│   ├── models/         # SQLAlchemy ORM 模型
-│   └── scripts/        # 造数 / 入库 / 建账号 / 知识库构建 / 召回评测 / 连通性测试等脚本
-├── conf/               # 配置文件（meta_config.yaml —— 全链路元数据源头）
-├── docker/             # Docker Compose（MySQL / ES / Kibana / Qdrant / reranker）+ 建表 SQL
-├── docs/               # 召回 / 向量化 / 索引构建等子流程的设计说明
-├── prompts/            # 提示词模板
-├── static/             # 前端页面（login.html / index.html）
-├── tests/              # 单元测试（`python -m unittest discover -s tests -t .`）
-├── main.py             # FastAPI 应用入口
-└── pyproject.toml      # 依赖管理（uv）
-```
-
-## 快速开始
+## 快速启动
 
 ### 前置依赖
 
-1. **Docker Desktop**（提供 MySQL / Elasticsearch / Qdrant）
-2. **Ollama**（提供 bge-m3 向量模型）
-3. **DeepSeek API Key**（[platform.deepseek.com](https://platform.deepseek.com) 申请）
-4. **Python 3.10+** 和 [uv](https://github.com/astral-sh/uv)
+1. **Docker Desktop**（MySQL / Elasticsearch / Qdrant）
+2. **Ollama**（提供 `bge-m3` 向量模型）
+3. **DeepSeek API Key**（[platform.deepseek.com](https://platform.deepseek.com)）
+4. **Python 3.10+** 与 [uv](https://github.com/astral-sh/uv)
 
 ### 启动步骤
 
@@ -506,9 +103,11 @@ cd manufacturing-data-agent
 
 # 2. 配置环境变量
 cp .env.example .env
-#    编辑 .env，把 DEEPSEEK_API_KEY 换成你的真实 Key
+#    编辑 .env，把 DEEPSEEK_API_KEY 换成你的 Key
+#    若本机代理导致访问 localhost 返回 502，在 .env 里加一行
+#    NO_PROXY=127.0.0.1,localhost,::1
 
-# 3. 启动基础设施（MySQL / ES / Qdrant）
+# 3. 启动基础设施（MySQL / Elasticsearch / Qdrant）
 docker compose -f docker/docker-compose.yaml up -d
 
 # 4. 拉取 embedding 模型
@@ -517,19 +116,18 @@ ollama pull bge-m3
 # 5. 安装依赖
 uv sync
 
-# 6. 建立数仓表结构（11 张表 + dim_date）
+# 6. 建立数仓表结构（21 张表，含 dim_date）
 docker exec -i mysql mysql -uroot -pp123456 < docker/mysql/dw.sql
 
-# 7. 造数并入库（生成 CSV → 跑不变量断言 → REPLACE INTO）
+# 7. 造数并入库（生成 CSV → 不变量断言 → REPLACE INTO）
 uv run python -m app.scripts.step1_generate_fact_csv
-uv run python -m app.scripts.step2_load_fact_to_mysql   # 跑完会打印上文三条参考 SQL 及结果
+uv run python -m app.scripts.step3_generate_extended_csv   # 2026 上半年采购/库存/齐套/回款/应收/成本毛利
+uv run python -m app.scripts.step2_load_fact_to_mysql     # 跑完会打印参考 SQL 及结果
 
-# 8. 构建元数据知识库（写入 MySQL meta / Qdrant / ES）
-uv run python -m app.scripts.build_meta_knowledge -c conf/meta_config.yaml
+# 8. 构建元数据知识库（写入 MySQL meta / Qdrant / ES；--reset 先清空再重建，可重复执行）
+uv run python -m app.scripts.build_meta_knowledge -c conf/meta_config.yaml --reset
 
 # 9. 建应用库（账号 / 会话 / 审计日志三张表）
-#    ⚠️ 这一步必须手动跑：docker-entrypoint-initdb.d 只在数据卷为空时执行，
-#       而跑到这里时卷早就有数据了，不会自动建
 docker exec -i mysql mysql -uroot -pp123456 < docker/mysql/app.sql
 
 # 10. 建初始账号（业务员账号从 dim_employee 读 employee_id 绑定）
@@ -539,27 +137,213 @@ uv run python -m app.scripts.seed_users
 uv run uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-浏览器打开 **http://localhost:8000/**，用第 10 步建出来的账号登录（默认口令 `Demo@2026`，可用 `--password` 改），然后在输入框里问数；管理员还会多出一个「数据录入」页签。
+打开 **http://localhost:8000/**，用第 10 步的账号登录即可问数；管理员会多出「数据录入」页签。
 
-要让内网同事访问，把第 11 步的 `--host` 换成 `0.0.0.0`，并放行防火墙 8000 端口（`allow_firewall_8000.bat` 已备好，需管理员权限运行；`start_server.bat` 是一键启动脚本）。
+**演示账号**（初始口令统一为 `Demo@2026`，可用 `seed_users --password` 修改）：
 
-> 📌 **本仓库不含任何业务数据，也不含生成数据所需的种子文件。**
+| 账号 | 角色 | 数据范围 |
+|---|---|---|
+| `admin` | 管理员 | 全部，可录入 / 修改 / 管账号 |
+| `boss` | 老板 | 全部，只读 |
+| `E001` | 业务主管（业务部，附加归属：生产部） | 业务部全部业务员 + 生产部（多归属演示账号，见[权限矩阵](docs/权限矩阵.md)） |
+| `E002` – `E006` | 业务员 | 只有自己名下的单 |
+
+> **关于种子文件**：`data/`、`合同/` 都在 `.gitignore` 里，**仓库不含任何业务数据，也不含生成数据所需的种子文件**。第 7 步的 `step1` 需要本地种子 `data/real_seed.json`（由作者本地真实单据解析而来，含真实信息，不能进仓库）。种子是纯 JSON，结构与字段名见[数据说明](#数据说明)；换用自己的数据后第 6~10 步即可跑通，其余记录由脚本按固定随机种子生成，**同一种子永远产出同样的数字**。
 >
-> `data/` 和 `合同/` 都在 `.gitignore` 里。第 7 步的 `step1` 从一份**本地种子文件** `data/real_seed.json` 出发，链式生成全部维度与事实数据。该文件由作者本地的真实单据（合同评审单 / 生产指令 PDF）解析而来，**含真实客户与员工信息，不能进仓库**。
->
-> 因此 clone 这个仓库能拿到的是：完整表结构（`docker/mysql/dw.sql`）、全部元数据与指标口径（`conf/meta_config.yaml`）、以及建库 / 召回 / 生成 SQL 的全套代码；但**跑不出本文档里的这些数字**，除非你自备一份同结构的种子文件。
->
-> 种子是纯 JSON，结构如下（只有字段名，无任何数据）：
->
-> | key | 每条字段 |
-> |---|---|
-> | `customers` | `customer_id`, `customer_name`, `country`, `continent`, `trade_type` |
-> | `products` | `product_id`, `product_name`, `product_type`, `heating_type`, `material`, `spec`, `unit_weight` |
-> | `employees` | `employee_id`, `employee_name`, `department`, `employee_role` |
-> | `orders` | `order_id`, `customer_name`, `employee_name`, `order_date`, `ship_date`, `currency`, `contract_type` |
-> | `order_items` | `order_id`, `product_id`, `quantity`, `total_weight` |
->
-> 换成你自己的数据后，第 6~10 步即可跑通；其余记录（报价 / 样品 / 生产 / 工序）由脚本按固定随机种子生成，**同样的种子永远产出同样的数字**。
+> 要让内网同事访问，把第 11 步 `--host` 改为 `0.0.0.0` 并放行防火墙 8000 端口（`allow_firewall_8000.bat` 需管理员运行；`start_server.bat` 一键启动并已设置 `NO_PROXY`）。
+
+---
+
+## 演示问题清单
+
+覆盖业务、生产、采购仓储、财务四个部门，以及澄清 / 拒答 / 越权 / 黑话五类边界行为：
+
+| # | 类型 | 问题 | 预期行为 |
+|---|---|---|---|
+| 1 | 业务 | 2026 年各业务员的中标率是多少？ | 分业务员给出中标率（业务员A 60.53% 最高） |
+| 2 | 业务 | 2026 年下单且已发货的合同交付及时率是多少？ | 61.54%，分母只算已发货合同 |
+| 3 | 生产 | 2026 年各车间工序不良率哪个最高？ | 喷塑 6.85%，按工序口径 `SUM(不良)/SUM(加工量)` |
+| 4 | 生产 | 2026 年不良品按不良类型分哪个最多？ | 划伤 2,829 件，共 8 类 |
+| 5 | 采购 / 仓储 | 2026 年上半年库存金额最高的物料是什么？ | 304不锈钢圆管 1,603,448.00（取 6-30 快照） |
+| 6 | 财务 | 2026 年上半年各业务员的回款率是多少？ | 按 USD×7.2 折人民币合并计算，分人输出 |
+| 7 | 澄清 | 上个月业绩怎么样？ | 不拍口径，反问时间窗与指标（合同额 / 回款 / 合同数…）并提示分币种 |
+| 8 | 拒答 | 今年各产品的退货率是多少？ | 明确说明没有售后 / 退货数据，不拿别的指标冒充 |
+| 9 | 越权 | 用业务员 `E002` 登录问「2026 年各业务员的合同金额排名」 | 拒绝：「当前角色只能查看自己名下的单据」 |
+| 10 | 黑话 | 用某业务员的别名问「上季度合同额是多少」（如 E001 的别名） | 锁定 E001 + 2026 Q3，分币种出数：CNY 80,112.10 / USD 594,935.30 |
+
+越权还有「放行并改写」路径可演示：业务员 `E002` 问「我今年签了几份合同」，系统会注入 `employee_id = 'E002'` 并返回 23 份（而非拒绝）；查公共库存 / 采购数据则整表拒绝并说明原因。
+
+---
+
+## 架构与目录
+
+### 分层
+
+```
+static/            原生 HTML/JS 前端（登录 + 对话 + 数据录入）
+main.py            FastAPI 入口（SSE 流式 + 路由）
+app/
+  api/             接口层（router / schema / dependencies / lifespan）
+  services/        业务编排（query_service / row_policy / fact_write / fact_derive / data_quality / auth / bad_case_service）
+  agent/           LangGraph 智能体（graph / state / nodes / references / ranking / semantic_layer / join_guard）
+  repositories/    数据访问（MySQL meta/dw/app、Qdrant、ES）
+  clients/         外部服务客户端（MySQL / Qdrant / ES / Ollama / DeepSeek / rerank）
+  entities/        纯 dataclass 实体
+  models/          SQLAlchemy ORM
+  scripts/         造数 / 入库 / 建账号 / 构建知识库 / 召回评测 / 连通性测试
+conf/              配置文件（meta_config.yaml 元数据源头、app_config.yaml 运行配置）
+docker/            docker-compose（MySQL / ES + IK / Kibana / Qdrant / reranker）与建表 SQL
+docs/              设计说明与 ADR
+eval/              评测题集与各轮结果
+prompts/           提示词模板
+tests/             单元测试
+GLOSSARY.md        领域语言与指标口径
+```
+
+### 技术栈
+
+| 层 | 技术 |
+|---|---|
+| 智能体编排 | LangGraph |
+| 大模型 | DeepSeek（`deepseek-chat`，temperature=0） |
+| 向量检索 | Qdrant |
+| 全文检索 | Elasticsearch 8（IK 分词） |
+| Embedding / 重排 | Ollama `bge-m3`；可选 TEI `bge-reranker-v2-m3`（默认走确定性兜底） |
+| 数据库 | MySQL（元数据 `meta` + 数仓 `dw` + 应用 `app`） |
+| 后端 / 前端 | FastAPI + SSE；原生 HTML / JavaScript（无构建工具） |
+
+### 几个关键设计点
+
+- **权限节点在 LLM 下游**：`apply_row_policy` 是 `run_sql` 唯一前驱，模型改写 SQL 也洗不掉权限条件；越权拒绝与跨人问题按 SQL 结构判定，`fail-closed`。
+- **金额口径写进语义层**：`currency` 与「不跨币种相加」写进字段描述与指标定义，随召回进入上下文，而不是靠提示词提醒。
+- **派生列物理化**：`delay_days` / `is_on_time` 建成列，口径查询变成平凡聚合；`trade_type` 在客户维表冗余一份，减少模型漏列国家的错误。
+- **增量写入不变量**：新增 / 修改合同共用 `data_quality_service` 断言，子表按父键整块替换，派生列服务端重算。
+
+---
+
+## 设计决策与文档
+
+- 领域语言与指标口径：[`GLOSSARY.md`](GLOSSARY.md)
+- ADR：
+  - [`0001-original-currency-amounts.md`](docs/adr/0001-original-currency-amounts.md) — 金额按原币种记录
+  - [`0002-derived-delivery-columns.md`](docs/adr/0002-derived-delivery-columns.md) — 交付派生列物理化
+  - [`0003-row-policy-after-llm.md`](docs/adr/0003-row-policy-after-llm.md) — 行级权限放在 LLM 下游
+  - [`0004-currency-split-in-queries.md`](docs/adr/0004-currency-split-in-queries.md) — 查询内币种拆分
+- 数据模型与扩表：[`docs/schema-expansion.md`](docs/schema-expansion.md)
+- 权限规则一页纸：[`docs/权限矩阵.md`](docs/权限矩阵.md)（角色 × 可查表 × 行范围 × 双层机制）
+- 反馈与 Bad Case 回流：问数页回答下方「对 / 不对」→ 管理员页签查看 / 一键导出，或命令行 `uv run python -m app.scripts.export_bad_cases`；草稿写入 `eval/bad-cases-draft.md`，与正式评测题集隔离
+- 子流程说明：[元数据知识库构建流程](docs/元数据知识库构建流程.md) · [召回信息合并流程](docs/召回信息合并流程.md) · [指标向量化与入库流程](docs/指标向量化与入库流程.md) · [字段向量化写入 Qdrant 流程](docs/字段向量化写入Qdrant流程.md) · [字段值全文索引写入 ES 流程](docs/字段值全文索引写入ES流程.md)
+- 评测题集与结果：[`eval/`](eval/)
+
+---
+
+## 数据说明
+
+> **结构与流程取自真实业务，业务记录为模拟生成。公开仓库不含真实客户信息、员工真名、真实单据或任何密钥。**
+
+- **真实的部分**：表结构、字段与指标口径、单据编号规则、部门与岗位、产品档案、工艺路线（机加工 → 制管 → 焊接 → 抛光｜喷塑 → 包装）对照真实审批单与 ERP 合同评审单设计；其中 **11 份合同及其明细**解析自真实合同评审单，金额为真实金额（原始单据不进仓库）。
+- **模拟的部分**：其余三百多份合同及报价 / 样品 / 生产 / 工序记录，以及 2026 上半年的采购、库存、齐套、回款、应收、成本毛利 10 张业务表，全部由脚本按**固定随机种子**生成；供应商、物料、仓库与新增客户档案均为虚构，各表按业务链路自洽（采购到货 ↔ 入库流水、领料 ↔ 工单齐套、回款 ↔ 合同金额、成本 ↔ 合同明细）。
+- **量级**：2026 上半年合同额约 **0.70 亿元**（USD 按 7.2 折算，70,004,591.68），年销售额约 2 亿元量级；2026 上半年毛利率约 24.2%。
+- **时间覆盖**：销售 / 生产 11 张基础表覆盖 2025-01 ~ 2026-10；采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利 10 张表**只覆盖 2026-01-01 ~ 2026-06-30**（应收快照 2026-06-30，库存为 1~6 月月末快照）。
+- **不进仓库**：`data/`（CSV 与种子文件）、`合同/`（原始单据）、`.env`（API Key）、`logs/`、`tmp_*` 临时脚本与导出。文档与评测记录中的员工 / 真实客户统一以「业务员 A–F」「客户 A–J」匿名化出现。
+
+### 数据本地化：仓库不含任何业务数据
+
+**仓库里没有任何业务数据文件**——`data/` 在 `.gitignore` 中，克隆后目录不存在或为空。所有员工姓名、客户名、别名映射、合同与业务记录都只存在使用者本机的 `data/` 目录里；仓库的代码、单测、提示词与 `conf/meta_config.yaml` 只出现虚构演示值（如别名「老A」「小B」）。使用者按下面的格式放入自己的数据，即可跑通「造数 → 入库 → 建知识库」。
+
+#### 1. 种子文件 `data/real_seed.json`（自备输入）
+
+格式为纯 JSON，顶层是一个对象，含以下 5 个必填数组（另有可选数组 `需确认国家`，用于标记国家待确认的客户名，可省略）：
+
+```json
+{
+  "customers": [
+    {"customer_id": "C001", "customer_name": "示例客户甲", "country": "中国", "continent": "亚洲", "trade_type": "内销"}
+  ],
+  "products": [
+    {"product_id": "P001", "product_name": "示例散热器", "product_type": "成品", "heating_type": "水暖", "material": "碳钢", "spec": "600*100", "unit_weight": 5.2}
+  ],
+  "employees": [
+    {"employee_id": "E001", "employee_name": "陈晓", "department": "业务部", "employee_role": "业务员", "alias": "老A,A姐,晓晓"}
+  ],
+  "orders": [
+    {"order_id": "ABC-1000001", "customer_name": "示例客户甲", "employee_name": "陈晓", "order_date": "2025-03-10", "ship_date": "2025-04-20", "currency": "CNY", "contract_type": "一般合同", "has_erp_detail": true}
+  ],
+  "order_items": [
+    {"order_id": "ABC-1000001", "product_id": "P001", "quantity": 100, "total_weight": 520.0}
+  ]
+}
+```
+
+| 数组 | 字段 | 说明 |
+|---|---|---|
+| `customers` | customer_id, customer_name, country, continent, trade_type | trade_type 取「出口 / 内销」 |
+| `products` | product_id, product_name, product_type, heating_type, material, spec, unit_weight | product_type 取「成品 / 配件」；material 如「碳钢 / 不锈钢」 |
+| `employees` | employee_id, employee_name, department, employee_role, alias | alias 为逗号分隔的别名 / 昵称（口语化指代消解用），可留空；真实姓名与别名只写在这里 |
+| `orders` | order_id, customer_name, employee_name, order_date, ship_date, currency, contract_type, has_erp_detail | 日期 YYYY-MM-DD；customer_name / employee_name 必须能在前两组里找到；currency 取「CNY / USD」 |
+| `order_items` | order_id, product_id, quantity, total_weight | 关联 orders 的 order_id 与 products 的 product_id |
+
+#### 2. 数据文件清单与格式
+
+种子之外的 CSV 均由脚本生成，`data/` 下共 20 个（`dim_date` 由 `docker/mysql/dw.sql` 直接建表写入，不在 `data/` 中）。所有 CSV 编码为 UTF-8（带 BOM）。
+
+**`step1_generate_fact_csv.py` 生成（10 个）**
+
+| 文件 | 字段 | 虚构示例行 |
+|---|---|---|
+| `dim_customer.csv` | customer_id, customer_name, country, continent, trade_type, customer_level, customer_status | `C001,示例客户甲,中国,亚洲,内销,A,老客户` |
+| `dim_product.csv` | product_id, product_name, product_type, heating_type, material, spec, unit_weight | `P001,示例散热器,成品,水暖,碳钢,600*100,5.2` |
+| `dim_employee.csv` | employee_id, employee_name, department, employee_role, alias | `E001,陈晓,业务部,业务员,"老A,A姐,晓晓"` |
+| `dim_workshop.csv` | workshop_id, workshop_name | `W01,机加工` |
+| `fact_quotation.csv` | quotation_id, customer_id, product_id, employee_id, quote_date_id, currency, quote_quantity, quote_amount, quote_status, lost_reason, order_id | `Q0001,C001,P001,E001,20250310,CNY,100,5200.00,中标,,ABC-1000001` |
+| `fact_sample.csv` | sample_id, customer_id, product_id, employee_id, sample_date_id, due_date_id, done_date_id, sample_quantity, sample_status, delay_days, is_on_time, delay_reason, order_id | `S0001,C001,P001,E001,20250301,20250310,20250309,5,已确认,0,准时,,ABC-1000001` |
+| `fact_order.csv` | order_id, customer_id, employee_id, order_date_id, ship_date_id, actual_ship_date_id, currency, contract_type, order_status, delay_days, is_on_time, delay_reason | `ABC-1000001,C001,E001,20250310,20250420,20250419,CNY,一般合同,已发货,0,准时,` |
+| `fact_order_item.csv` | item_id, order_id, product_id, quantity, total_weight, amount | `I0001,ABC-1000001,P001,100,520.0,5200.00` |
+| `fact_production.csv` | production_id, order_id, product_id, plan_quantity, output_quantity, plan_done_date_id, actual_done_date_id, delay_days, is_on_time, delay_reason | `PR0001,ABC-1000001,P001,100,100,20250415,20250414,0,准时,` |
+| `fact_production_process.csv` | process_id, production_id, workshop_id, process_seq, process_plan_quantity, process_output, defect_quantity, defect_type, process_done_date_id | `PP0001,PR0001,W01,1,100,100,1,划伤,20250320` |
+
+**`step3_generate_extended_csv.py` 生成（10 个，覆盖 2026 上半年）**
+
+| 文件 | 字段 | 虚构示例行 |
+|---|---|---|
+| `dim_supplier.csv` | supplier_id, supplier_name, material_category, region, supplier_level, payment_term_days, currency, cooperation_status | `S001,示例供应商,管材,浙江杭州,B,30,CNY,合作中` |
+| `dim_material.csv` | material_id, material_name, material_type, spec, unit, unit_cost, safety_stock, lead_time_days, supplier_id, warehouse_id | `M001,示例圆管,原材料,Φ25*1.5,kg,8.5,1000,7,S001,W01` |
+| `dim_warehouse.csv` | warehouse_id, warehouse_name, warehouse_type, location | `W01,原料仓,原材料仓,一号厂房` |
+| `fact_purchase_order.csv` | po_id, supplier_id, material_id, order_date_id, promised_date_id, actual_arrival_date_id, quantity, currency, amount, delay_days, is_on_time, po_status, delay_reason | `PO0001,S001,M001,20260105,20260115,20260114,500,CNY,4250.00,0,准时,已到货,` |
+| `fact_inventory_flow.csv` | flow_id, material_id, warehouse_id, flow_date_id, flow_type, quantity, amount, source_id, source_type | `F0001,M001,W01,20260114,采购入库,500,4250.00,PO0001,采购单` |
+| `fact_inventory_balance.csv` | balance_id, material_id, warehouse_id, snapshot_date_id, begin_qty, begin_amount, in_qty, out_qty, end_qty, end_amount, safety_stock, is_below_safety | `B0001,M001,W01,20260131,0,0,500,120,380,3230.00,1000,是` |
+| `fact_production_material.csv` | req_id, production_id, order_id, material_id, required_qty, issued_qty, shortage_qty, unit_cost, required_date_id, kitting_status, shortage_reason | `R0001,PR0001,ABC-1000001,M001,120,120,0,8.5,20250315,齐套,` |
+| `fact_receipt.csv` | receipt_id, order_id, customer_id, receipt_date_id, currency, amount, payment_stage, payment_method | `RC0001,ABC-1000001,C001,20250420,CNY,1560.00,预付款,电汇` |
+| `fact_receivable.csv` | ar_id, order_id, customer_id, snapshot_date_id, currency, invoice_amount, received_amount, outstanding_amount, due_date_id, overdue_days, aging_bucket | `AR0001,ABC-1000001,C001,20260630,CNY,5200.00,1560.00,3640.00,20250520,41,逾期31-60天` |
+| `fact_order_cost.csv` | cost_id, item_id, order_id, product_id, currency, revenue_amount, revenue_cny, material_cost, labor_cost, overhead_cost, total_cost, gross_profit, gross_margin | `CO0001,I0001,ABC-1000001,P001,CNY,5200.00,5200.00,3000.00,600.00,340.00,3940.00,1260.00,0.2423` |
+
+#### 3. 放入自己的数据后怎么跑
+
+```bash
+# ① 生成基础表 CSV（读 data/real_seed.json → data/ 下 10 个 CSV）
+uv run python -m app.scripts.step1_generate_fact_csv
+# ② 链式生成 2026 上半年的 10 张扩表 CSV
+uv run python -m app.scripts.step3_generate_extended_csv
+# ③ 断言 + 清空重载 dw（表结构由 docker/mysql/dw.sql 建好）
+uv run python -m app.scripts.step2_load_fact_to_mysql
+# ④ 建知识库；--reset 会先清空 meta MySQL / Qdrant / ES 再重建，可反复执行
+uv run python -m app.scripts.build_meta_knowledge -c conf/meta_config.yaml --reset
+# ⑤ 从 dim_employee 生成登录账号
+uv run python -m app.scripts.seed_users
+```
+
+> 知识库重建建议始终带 `--reset`：`meta` 四张表是纯 INSERT（不先清空会主键冲突），Qdrant 的 point id 由「实体 id + 语义文本」哈希而来（改了 description / 别名会留下旧点），ES 也是按文档 id 覆盖写入。`--reset` 把三处一起清空后再写，保证结果与环境里原有的残留无关。
+
+### 已知边界
+
+| 边界 | 说明 |
+|---|---|
+| 部署形态 | 目标形态是单机内网（一台机器 + 局域网账号登录）；无 HTTPS、无反向代理，数据库账号未隔离 |
+| 权限层级 | 权限是应用层的；`dw` 共用同一 MySQL 账号，直连数据库不受限制 |
+| 可见范围 | 业务部只有一个部门，主管默认可见全部业务员；账号可用 `scope_departments` 追加归属部门，行级权限改写为 `department IN (...)`（演示账号 `E001` 附加归属生产部）。销售内勤角色不实现；车间主任按车间归属不在数据模型内（只做了部门多归属，未做车间级行权限） |
+| 日期维度 | `dim_date` 只到 2026-12-31，2027 年后需扩充日历 |
+| 数据边界 | 2026 上半年新表不支持更早期间；`dim_employee` 无采购 / 财务岗位；`customer_level` 等派生字段按等级分析属同义反复 |
+| 数据真实性 | 除 11 份合同金额外均为模拟数据，文中所有数字仅用于演示系统能力 |
 
 ## License
 

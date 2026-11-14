@@ -177,11 +177,12 @@
         const response = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
           body: JSON.stringify({ username, password })
         });
 
         if (response.ok) {
-          location.replace('/');
+          location.replace('/?_=' + Date.now());
           return;
         }
 

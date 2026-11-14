@@ -250,20 +250,13 @@ ES 默认"动态映射"：写入时遇到没定义的字段，会自动给它建
 
 ---
 
-## 十、下一步（未完成的部分）
+## 十、三链路状态
 
-当前链路到"字段取值写入 ES"为止，表+字段这条主线已全部打通：
+表、字段、取值、指标四条链路均已打通（构建入口 `app/scripts/build_meta_knowledge.py`）：
 
 ```
 ✅ 表 + 字段 → MySQL meta 库（结构化元数据）
 ✅ 字段 → Qdrant 向量库（语义召回）
 ✅ 字段取值 → ES（全文检索）
-⬜ 指标 → MySQL + Qdrant（指标链路，15 个指标还没入库）
+✅ 指标（32 个）+ 指标依赖字段 → MySQL meta 库 + Qdrant（指标链路见 指标向量化与入库流程.md）
 ```
-
-最后剩**指标链路**：
-
-1. 新增实体/模型/映射：`metric_info`、`column_metric`。
-2. `MetaMySQLRepository` 加 `save_metric_infos` / `save_column_metrics`。
-3. 新增 `metric_qdrant_repository`。
-4. Service 加 `_save_metrics_to_meta_db` + `_save_metric_info_to_qdrant`。

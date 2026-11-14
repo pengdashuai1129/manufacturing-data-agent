@@ -22,7 +22,7 @@ from app.repositories.es.value_es_repository import ValueESRepository
 from app.services.meta_knowledge_service import MetaKnowledgeService
 
 
-async def build(config_path: Path):
+async def build(config_path: Path, reset: bool = False):
     meta_mysql_client_manager.init()
     dw_mysql_client_manager.init()
     qdrant_client_manager.init()
@@ -50,7 +50,7 @@ async def build(config_path: Path):
                 metric_qdrant_repo,
             )
 
-            await service.build(config_path)
+            await service.build(config_path, reset=reset)
 
     finally:
         await meta_mysql_client_manager.close()
@@ -68,6 +68,11 @@ if __name__ == "__main__":
         required=True,
         help="配置文件路径，如 conf/meta_config.yaml",
     )
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="先清空 meta MySQL / Qdrant / ES 再重建（幂等重跑用）",
+    )
     args = parser.parse_args()
 
-    asyncio.run(build(Path(args.conf)))
+    asyncio.run(build(Path(args.conf), reset=args.reset))

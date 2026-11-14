@@ -14,7 +14,7 @@ async def extract_keywords(state: DataAgentState, runtime: Runtime[DataAgentCont
 
     keywords = jieba.analyse.extract_tags(query, allowPOS=ALLOW_POS)
 
-    keywords = list(set(keywords + [query]))
+    keywords = list(set(keywords + [query] + list(state.get("alias_keywords") or [])))
 
     logger.info("抽取关键词完成：{}", keywords)
 

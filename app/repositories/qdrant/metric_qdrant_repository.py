@@ -23,6 +23,11 @@ class MetricQdrantRepository:
                 ),
             )
 
+    async def drop_collection(self):
+        # --reset 重建前删掉整个集合，清掉旧描述 / 旧别名产生的残留点
+        if await self.client.collection_exists(self.collection_name):
+            await self.client.delete_collection(self.collection_name)
+
     async def upsert(
         self,
         ids: list[str],

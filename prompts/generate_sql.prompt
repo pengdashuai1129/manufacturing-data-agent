@@ -14,6 +14,9 @@
 数据库环境如下：
 {db_info}
 
+查询提示（员工别名指代 / 相对时间锁定，必须遵守）：
+{query_hints}
+
 【任务要求】
 1. 仅允许使用数据表信息中真实存在的表与字段名称，禁止编造、猜测或引入未提供的表和字段。
 2. 若指标信息中存在相关指标定义，必须严格遵循其业务口径、计算逻辑、过滤规则与时间口径，不得偏离或重解释，若指标信息未覆盖用户问题中的指标或口径，则基于用户问题语义与通用业务常识进行。
@@ -48,6 +51,7 @@
    - 若「前 N」+「后 N」已经覆盖全部分组（例如 6 个业务员取前三加后三，正好覆盖全部），
      就等价于「按名次列出全部」，直接一条查询返回全部分组 + 全局名次即可，
      不要用 UNION ALL 把两个方向的结果拼起来。
+   - 例：问「合同金额最高的 5 个客户」，必须返回名次 1–5 的列——内层 `RANK() OVER (ORDER BY SUM(金额) DESC) AS 名次`，外层 `WHERE 名次 <= 5 ORDER BY 名次`；**不能只写 `ORDER BY 金额 DESC LIMIT 5`** 让用户自己数行号。
 7. **枚举字段的取值形态必须照抄字段说明和示例值，不要想当然。**
    维度表里的枚举列不一定存成数字。例如「季度」在库里是字符串 `'Q1'/'Q2'/'Q3'/'Q4'`，
    用户问「一季度」时若写成 `quarter = 1`，MySQL 会拿 `'Q1'` 和 `1` 相比、结果恒为假，
@@ -58,7 +62,36 @@
 9. 生成的SQL的语法必须严格符合数据库环境中指定的数据库类型与版本。
 10. 默认只生成一条SQL，不可生成多条SQL。
 11. SELECT 中的聚合字段、计算字段和函数表达式必须使用 AS 指定清晰、稳定的结果列别名，优先使用用户问题中的业务名称或指标名称，避免返回 `SUM(...)` 这类表达式列名。
-12. 输出必须仅包含一条完整 SQL 语句的纯文本，严禁使用```、```sql 等 Markdown代码块或任何格式化符号。
+12. **用户只说了月份或季度、没有说年份时必须先锁定年份**：以「日期信息」里的 date 为今天，
+    取距今最近的、已经过去或正在进行的那个月份/季度所在的年份。
+    例如今天 2026-11-16，用户说「10月」→ 锁 `year = 2026 AND month = 10`；
+    用户说「三季度」→ 锁 `year = 2026 AND quarter = 'Q3'`。
+    **禁止只写 `month = 10` 而不写 year** —— 那样会把所有年份的 10 月混在一起算。
+    如果用户明确说了「去年」「前年」等相对年份，按相对年份算；说了具体年份就照抄。
+13. **金额类指标一律分币种出数。** 问题涉及合同金额、报价金额、成交金额等金额指标，且没有限定单一币种 / 内外销时，必须带出币种字段并分组：合同金额 JOIN `fact_order` 取 `fact_order.currency`，报价金额取 `fact_quotation.currency`，回款取 `fact_receipt.currency`，采购取 `fact_purchase_order.currency`，应收取 `fact_receivable.currency`，在 SELECT 与 GROUP BY 里按币种分开；**严禁把 CNY 与 USD 相加**后汇总、排序或排名。「金额最高的业务员 / 客户」也必须每个币种各自排名（RANK 的 ORDER BY 在各币种分组内比较），不得跨币种比大小。问题明确限定出口 / 内销或美元 / 人民币时，用 `currency = 'USD'/'CNY'` 或 `trade_type = '出口'/'内销'` 显式过滤。合同数量（件）不按币种拆分，但若同一查询里同时输出金额，仍需带出币种。
+**延期原因分析必须只统计延期单据**：问「延期原因分布 / 主要延期原因」时，必须加 `is_on_time = '延期'`（或 `delay_days > 0`）过滤——正常 / 准时单据的 `delay_reason` 为空，不能把空值当成「未填写」原因计入（生产指令还要按 `actual_done_date_id` 过滤已完工）。
+14. **「完工」按实际完工日期过滤。** 问「某年（或某月）完工的生产指令」时，用 `fact_production.actual_done_date_id` 关联 dim_date 取 year（或 `BETWEEN YYYY0101 AND YYYY1231`），**不要用 `plan_done_date_id`（计划完工日期）**。产能达成率按指标描述里的公式计算，并以百分数输出（`ROUND(100 * SUM(output_quantity) / NULLIF(SUM(plan_quantity), 0), 2)`）。
+15. **公司总产量与车间加工量是两套独立口径，绝不能相加。** 公司产量取 `fact_production.output_quantity`（已完工，按 `actual_done_date_id` 过滤年份）；车间加工量取 `fact_production_process.process_output`，必须 JOIN `dim_workshop` 按车间分组，并按 `process_done_date_id` 过滤年份，**每个车间一行**（不能只给一个跨车间的合计）。若用户问「能不能把两者相加 / 互相印证」，SQL 中绝不能把两者相加，并尽量用一条 SQL 同时给出两个口径：例如
+    `SELECT w.workshop_name AS 车间, SUM(p.process_output) AS 车间加工量, (SELECT SUM(fp.output_quantity) FROM fact_production fp WHERE fp.actual_done_date_id BETWEEN 20260101 AND 20261231) AS 公司总产量, '同一批货经过多道工序会被重复计 5 次，两个口径不能相加' AS 口径说明 FROM fact_production_process p JOIN dim_workshop w ON p.workshop_id = w.workshop_id JOIN dim_date d ON p.process_done_date_id = d.date_id WHERE d.year = 2026 GROUP BY w.workshop_id, w.workshop_name ORDER BY 车间加工量 DESC`。
+16. **按业务员统计必须排除销售内勤。** 凡是按业务员分组、排名或筛选（包括子查询、CTE 里每一处业务员统计），都必须 JOIN `dim_employee` 并加 `employee_role = '业务员'`（或 `department = '业务部'`）过滤，不能漏。
+17. 输出必须仅包含一条完整 SQL 语句的纯文本，严禁使用```、```sql 等 Markdown代码块或任何格式化符号。
+18. **新增表（采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利）只覆盖 2026 年上半年（2026-01-01 ~ 2026-06-30）。** 按期间过滤时：采购按下单日期 `fact_purchase_order.order_date_id`（到货分析也可用 `actual_arrival_date_id`）；回款按 `fact_receipt.receipt_date_id`；应收固定使用快照日 `fact_receivable.snapshot_date_id = 20260630`；库存周转率期间为 `fact_inventory_flow.flow_date_id BETWEEN 20260101 AND 20260630`；工单齐套按 `fact_production_material.required_date_id`；成本毛利表覆盖 2026 上半年下单合同的全部明细，无需再按日期过滤也可直接汇总。
+19. **「最新 / 当前 / 现在」的库存取最新月末快照**：`fact_inventory_balance` 每物料每月一行（6 个月末），查当前库存金额、低于安全库存物料数时必须限定 `snapshot_date_id = (SELECT MAX(snapshot_date_id) FROM fact_inventory_balance)`（即 20260630），**不能把多个月份的快照直接 SUM**；查月度趋势才按 `snapshot_date_id` 分组。
+20. **新表金额同样分币种**：回款金额（`fact_receipt.amount`，币种 `currency`）、采购金额（`fact_purchase_order.amount`，币种 `currency`）、应收余额/逾期/账龄（`fact_receivable.outstanding_amount`，币种 `currency`）问题未限定单一币种或内外销时，必须 SELECT 带出币种并按币种分组，严禁把 CNY 与 USD 相加。`fact_inventory_flow.amount`（库存流水金额/出库成本）以及 `fact_order_cost` 的 `revenue_cny`、`total_cost`、`gross_profit` 已是 CNY 口径，可直接汇总，不需要按币种拆分。
+21. **新指标口径必须按定义算**：
+   - 毛利率 = `ROUND(100 * SUM(fact_order_cost.gross_profit) / NULLIF(SUM(fact_order_cost.revenue_cny), 0), 2)`，**不能对行级 `gross_margin` 直接 AVG**；
+   - 回款率 = 统计期回款金额与同期合同金额都按 USD×7.2 折 CNY 后相除再乘 100：分子取 `fact_receipt.amount` 按 `receipt_date_id` 所在期间，分母取 `fact_order_item.amount` 按 `fact_order.order_date_id` 所在期间（需 JOIN `fact_order` 取币种），输出百分数；
+   - 库存周转率 = 统计期 `flow_type='生产领料'` 的 `amount` 合计 ÷ ((2026-01-31 快照的 `SUM(begin_amount)` + 2026-06-30 快照的 `SUM(end_amount)`) / 2)，结果保留两位小数（倍数，不是百分数）；
+   - 工单齐套率按**生产指令口径**：`ROUND(100 * (COUNT(DISTINCT production_id) - COUNT(DISTINCT CASE WHEN shortage_qty > 0 THEN production_id END)) / NULLIF(COUNT(DISTINCT production_id), 0), 2)`，不能按物料行数平均；
+   - 缺料金额 = `SUM(shortage_qty * unit_cost)`；
+   - 采购到货及时率、采购平均延期天数只统计 `po_status = '已到货'` 的采购单（在途单 `po_id` 不计入分母），且平均延期天数只对 `delay_days > 0` 的延期单求平均；
+   - 采购金额 = 期间内**全部采购单**（含 `在途`，按下单日期）的 `amount` 合计，按币种分组；同一查询同时输出采购金额与到货及时率时，不能把整条查询的 WHERE 限制为 `po_status = '已到货'`（会把在途采购金额漏掉），应及时率用 `CASE WHEN po_status = '已到货' ...` 条件聚合或在子查询中单独计算；
+   - 采购在途金额 = `po_status = '在途'` 的 `amount` 合计，按币种分组。
+22. **跨部门多表 Join 的关联键**：回款/应收/成本用 `order_id` 关联 `fact_order`（回款/应收另有 `customer_id` 直接关联 `dim_customer`）；成本表用 `item_id` 关联 `fact_order_item`、`product_id` 关联 `dim_product`；工单物料用 `production_id` 关联 `fact_production`、`material_id` 关联 `dim_material`；采购用 `supplier_id`/`material_id` 分别关联 `dim_supplier`/`dim_material`；库存流水/余额用 `material_id`、`warehouse_id` 关联 `dim_material`/`dim_warehouse`。同一查询使用多个日期外键时，仍须为每个日期列分别 JOIN 一个不同别名的 `dim_date`。
+23. **查询提示优先级最高**：提示里已把员工别名（如「老A」）解析为员工编号、把相对时间（如「上季度」「上个月」「今年以来」）锁定为具体日期区间，必须照提示过滤：
+   - 已解析出员工编号时，直接用 `employee_id = '...'` 等值过滤，不要按 `employee_name LIKE` 模糊匹配，也不要在 SELECT / GROUP BY 中输出员工姓名或员工编号列；
+   - 已锁定时间区间时，按提示给出的日期外键 `BETWEEN YYYYMMDD AND YYYYMMDD`（或 dim_date 的 year / quarter / month 条件）过滤，不得自行改成别的年份 / 季度 / 月份。
+24. **每条 JOIN 的关联键都必须是语义层定义的外键关系**（子表外键 = 目标表主键）。特别注意：`fact_receipt` / `fact_receivable` / `fact_order_cost` 关联 `fact_order` 一律用 `order_id = order_id`；它们虽然有 `customer_id` 列，但 `customer_id` 只用于关联 `dim_customer`，绝不能写 `ON fr.customer_id = fo.customer_id` 这类同名列拼接（同客户每份合同的回款会被重复累加，金额被扇出放大）。
 
 用户查询如下：
 {query}

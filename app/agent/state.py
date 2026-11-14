@@ -73,6 +73,19 @@ class DataAgentState(TypedDict):
 
     db_info: DBInfoState
 
+    # 前置守卫（scope_gate）的直接回答：clarify=需要澄清，no_data=无该数据。
+    # 非空时图直接结束，不进入 SQL 生成流水线。
+    answer_type: str | None
+
+    answer: str | None
+
+    # 指代消解提示：员工别名 → employee_id、相对时间 → 具体日期区间。
+    # 注入 generate_sql / correct_sql 的提示词，不改变答案本身。
+    query_hints: str | None
+
+    # 别名展开后的召回关键词（员工姓名 / 编号等），让 Schema Linking 能命中 dim_employee.
+    alias_keywords: list[str] | None
+
     sql: str
 
     row_policy_note: str | None

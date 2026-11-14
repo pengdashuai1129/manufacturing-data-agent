@@ -17,6 +17,11 @@ class UserMapper:
             role=sys_user_mysql.role,
             employee_id=sys_user_mysql.employee_id,
             status=sys_user_mysql.status,
+            scope_departments=tuple(
+                d.strip()
+                for d in (sys_user_mysql.scope_departments or "").split(",")
+                if d.strip()
+            ),
         )
 
     @staticmethod
@@ -28,6 +33,7 @@ class UserMapper:
             display_name=user.display_name,
             role=user.role,
             employee_id=user.employee_id,
+            scope_departments=",".join(user.scope_departments) or None,
             status=user.status,
             created_at=created_at,
         )

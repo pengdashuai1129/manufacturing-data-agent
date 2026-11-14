@@ -35,6 +35,14 @@ class DWMySQLRepository:
         result = await self.session.execute(text(sql))
         return [json_safe_value(v) for v in result.scalars().all()]
 
+    async def list_employees(self) -> list[dict]:
+        sql = (
+            "select employee_id, employee_name, alias, department, employee_role "
+            "from dim_employee"
+        )
+        result = await self.session.execute(text(sql))
+        return [dict(row) for row in result.mappings().all()]
+
     async def get_db_info(self) -> dict[str, str]:
         sql = "select version()"
         result = await self.session.execute(text(sql))

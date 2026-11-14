@@ -63,11 +63,6 @@ SYNTH_CUSTOMERS = [
     ("成都卫浴经销", "中国", "亚洲", "内销"),
 ]
 
-SYNTH_EMPLOYEES = [
-    ("陆明", "技术部", "技术员"),
-    ("高远", "生产部", "生产质检"),
-]
-
 
 
 def rand_date(rng, a, b):
@@ -128,11 +123,17 @@ def write_csv(name, columns, rows):
 
 
 
+# 员工与别名全部来自本地种子文件 data/real_seed.json 的 employees 条目
+# （字段 employee_id / employee_name / department / employee_role / alias），
+# 仓库里不写任何真实姓名或别名。alias 为逗号分隔的别名 / 昵称，可留空。
+
+
 def build_employees(seed):
-    rows = [dict(e) for e in seed["employees"]]
-    for name, dept, role in SYNTH_EMPLOYEES:
-        rows.append({"employee_id": f"E{len(rows) + 1:03d}", "employee_name": name,
-                     "department": dept, "employee_role": role})
+    rows = []
+    for e in seed["employees"]:
+        row = dict(e)
+        row.setdefault("alias", "")
+        rows.append(row)
     return rows
 
 
@@ -483,8 +484,8 @@ def fill_customer_level(customers, orders, items):
 
 def main():
     if not SEED_FILE.exists():
-        print(f"缺少真实种子文件：{SEED_FILE}")
-        print("先跑 `python tmp_parse_contracts.py --emit-seed` 从合同 PDF 生成它。")
+        print(f"缺少种子文件：{SEED_FILE}")
+        print("请按 README「数据说明」中的种子结构准备 data/real_seed.json 后再运行。")
         return
 
     seed = json.loads(SEED_FILE.read_text(encoding="utf-8"))
@@ -508,7 +509,8 @@ def main():
                                    "trade_type", "customer_level", "customer_status"], customers)
     write_csv("dim_product.csv", ["product_id", "product_name", "product_type", "heating_type",
                                   "material", "spec", "unit_weight"], products)
-    write_csv("dim_employee.csv", ["employee_id", "employee_name", "department", "employee_role"],
+    write_csv("dim_employee.csv",
+              ["employee_id", "employee_name", "department", "employee_role", "alias"],
               employees)
     write_csv("dim_workshop.csv", ["workshop_id", "workshop_name"],
               [{"workshop_id": w, "workshop_name": n} for w, n in WORKSHOPS])

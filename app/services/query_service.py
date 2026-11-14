@@ -21,6 +21,7 @@ from app.repositories.qdrant.metric_qdrant_repository import MetricQdrantReposit
 from app.services.row_policy import RowPolicyDenied
 
 NODE_LABELS = {
+    "scope_gate": "判断问题口径",
     "extract_keywords": "抽取关键词",
     "recall_column": "召回字段",
     "recall_value": "召回取值",
@@ -83,19 +84,57 @@ class QueryService:
         final_sql: str | None = None
         row_count: int | None = None
         status = "ok"
+        answer_type: str | None = None
+        answer_text: str | None = None
+        result_snapshot: list | None = None
+        node_timings: dict[str, int] = {}
+        last_mark = started_at
+        finished = False
+
+        query_id = await self._create_log(user, query)
+        yield _to_sse({"type": "start", "query_id": query_id})
 
         try:
             async for chunk in graph.astream(
                 input=state, context=context, stream_mode="updates"
             ):
                 for node_name, node_update in chunk.items():
+                    now = time.monotonic()
+                    node_ms = int((now - last_mark) * 1000)
+                    last_mark = now
+                    node_timings[node_name] = node_timings.get(node_name, 0) + node_ms
+                    elapsed_ms = int((now - started_at) * 1000)
+                    logger.info(
+                        "节点耗时：user={} node={} node_ms={} elapsed_ms={}",
+                        user.user_id,
+                        node_name,
+                        node_ms,
+                        elapsed_ms,
+                    )
+
+                    # 节点没有写入状态时（返回 {}），updates 流里会是 None
+                    node_update = node_update or {}
                     yield _to_sse(
                         {
                             "type": "progress",
                             "node": node_name,
                             "label": NODE_LABELS.get(node_name, node_name),
+                            "node_ms": node_ms,
+                            "elapsed_ms": elapsed_ms,
                         }
                     )
+
+                    if node_name == "scope_gate" and node_update.get("answer"):
+                        answer_type = node_update.get("answer_type")
+                        status = answer_type or "ok"
+                        answer_text = node_update["answer"]
+                        yield _to_sse(
+                            {
+                                "type": "answer",
+                                "answer_type": answer_type,
+                                "message": node_update["answer"],
+                            }
+                        )
 
                     if node_name == "generate_sql":
                         yield _to_sse({"type": "sql", "sql": node_update["sql"]})
@@ -115,31 +154,68 @@ class QueryService:
                     if node_name == "run_sql":
                         result = node_update.get("result") or []
                         row_count = len(result)
+                        result_snapshot = json.loads(json.dumps(result, default=str))
+                        answer_text = (
+                            f"查询完成，返回 {row_count} 行数据"
+                            if row_count
+                            else "查询完成，无返回行"
+                        )
                         yield _to_sse({"type": "result", "result": result})
+            finished = True
 
         except RowPolicyDenied as e:
             status = "rejected"
+            answer_text = str(e)
             logger.warning("问数请求被行级权限拒绝：{}", e)
             yield _to_sse({"type": "error", "message": str(e)})
 
         except Exception as e:
 
             status = "error"
+            answer_text = f"{type(e).__name__}: {e}"
             logger.exception("问数工作流执行失败")
             yield _to_sse({"type": "error", "message": f"{type(e).__name__}: {e}"})
 
         finally:
+            if not finished and status == "ok":
+                status = "error"
+                answer_text = answer_text or "请求中断或异常结束"
+            total_elapsed_ms = int((time.monotonic() - started_at) * 1000)
+            logger.info(
+                "问数总耗时：user={} question={} total_ms={} nodes={}",
+                user.user_id,
+                query,
+                total_elapsed_ms,
+                node_timings,
+            )
+            if query_id is not None:
+                try:
+                    await self.app_mysql_repository.finalize_query_log(
+                        log_id=query_id,
+                        final_sql=final_sql,
+                        status=status,
+                        answer_type=answer_type,
+                        answer_text=answer_text,
+                        result_json=result_snapshot,
+                        row_count=row_count,
+                        elapsed_ms=total_elapsed_ms,
+                        node_timings=node_timings,
+                        request_id=request_id_ctx_var.get(),
+                    )
+                except Exception:
+                    logger.exception("写查询日志失败（不影响本次回答）")
+
+    async def _create_log(self, user: User, query: str) -> int | None:
+        try:
+            return await self.app_mysql_repository.create_query_log(
+                user_id=user.user_id,
+                question=query,
+                created_at=datetime.now(),
+            )
+        except Exception:
+            logger.exception("创建查询日志失败（不影响本次回答）")
             try:
-                self.app_mysql_repository.add_query_log(
-                    user_id=user.user_id,
-                    question=query,
-                    final_sql=final_sql,
-                    status=status,
-                    row_count=row_count,
-                    elapsed_ms=int((time.monotonic() - started_at) * 1000),
-                    request_id=request_id_ctx_var.get(),
-                    created_at=datetime.now(),
-                )
-                await self.app_mysql_repository.session.commit()
+                await self.app_mysql_repository.session.rollback()
             except Exception:
-                logger.exception("写查询日志失败（不影响本次回答）")
+                pass
+            return None

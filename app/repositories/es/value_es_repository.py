@@ -34,6 +34,11 @@ class ValueESRepository:
                 index=self.index_name, mappings=self.index_mappings
             )
 
+    async def delete_index(self):
+        # --reset 重建前删掉整个索引，清掉旧取值文档
+        if await self.client.indices.exists(index=self.index_name):
+            await self.client.indices.delete(index=self.index_name)
+
     async def index(self, value_infos: list[ValueInfo], batch_size: int = 20):
         if not value_infos:
             return

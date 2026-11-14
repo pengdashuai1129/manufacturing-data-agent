@@ -16,12 +16,14 @@ from app.agent.nodes.recall_metric import recall_metric
 from app.agent.nodes.recall_value import recall_value
 from app.agent.nodes.rerank_retrieved_info import rerank_retrieved_info
 from app.agent.nodes.run_sql import run_sql
+from app.agent.nodes.scope_gate import scope_gate
 from app.agent.nodes.validate_sql import validate_sql
 from app.agent.state import DataAgentState
 
 
 graph_builder = StateGraph(state_schema=DataAgentState, context_schema=DataAgentContext)
 
+graph_builder.add_node("scope_gate", scope_gate)
 graph_builder.add_node("extract_keywords", extract_keywords)
 graph_builder.add_node("recall_column", recall_column)
 graph_builder.add_node("recall_value", recall_value)
@@ -38,7 +40,16 @@ graph_builder.add_node("apply_row_policy", apply_row_policy)
 graph_builder.add_node("run_sql", run_sql)
 
 
-graph_builder.add_edge(START, "extract_keywords")
+graph_builder.add_edge(START, "scope_gate")
+
+graph_builder.add_conditional_edges(
+    source="scope_gate",
+    path=lambda state: "end" if state.get("answer_type") else "extract_keywords",
+    path_map={
+        "end": END,
+        "extract_keywords": "extract_keywords",
+    },
+)
 
 graph_builder.add_edge("extract_keywords", "recall_column")
 graph_builder.add_edge("extract_keywords", "recall_value")

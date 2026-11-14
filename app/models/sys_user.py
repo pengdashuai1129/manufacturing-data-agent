@@ -19,5 +19,8 @@ class SysUserMySQL(Base):
     employee_id: Mapped[str | None] = mapped_column(
         String(20), comment="绑定的员工编号，对应 dw.dim_employee.employee_id"
     )
+    scope_departments: Mapped[str | None] = mapped_column(
+        String(255), comment="附加归属部门（逗号分隔），与员工自身部门合并为归属集合"
+    )
     status: Mapped[str] = mapped_column(String(16), comment="状态 active/disabled")
     created_at: Mapped[datetime] = mapped_column(DateTime, comment="创建时间")

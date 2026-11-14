@@ -35,6 +35,9 @@ class User:
     role: str
     employee_id: str | None
     status: str
+    # 附加归属部门（跨部门主管可绑定多个）：与员工自身所在部门合并成归属集合。
+    # 单归属账号保持空元组，行级权限行为不变。
+    scope_departments: tuple[str, ...] = ()
 
     @property
     def is_active(self) -> bool:

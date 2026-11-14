@@ -16,6 +16,9 @@
 数据库环境如下：
 {db_info}
 
+查询提示（员工别名指代 / 相对时间锁定，必须遵守）：
+{query_hints}
+
 原始用户查询如下：
 {query}
 
@@ -36,6 +39,14 @@ SQL 执行错误信息如下：
 8. 只允许输出一条 SQL，不得输出多条 SQL。
 9. 如果 SELECT 中包含聚合字段、计算字段或函数表达式，必须保留或补充清晰、稳定的 AS 结果列别名，避免返回 `SUM(...)` 这类表达式列名。
 10. 【重点修复】如果错误信息是「column ... is ambiguous」「列名不明确」或 JOIN 结果行数异常放大，最常见的原因是**同一张日期维度表被同一批日期外键多次引用却没有区分**。事实表中多个日期列（下单日期、承诺交期、实际发货日期等）都指向同一张日期维度表，正确做法是为每个日期列**各 JOIN 一次**、**各起一个别名**（如 d1、d2、d3），并在 SELECT / WHERE / GROUP BY 里用别名限定对应的日期属性列。修复时只拆分别名、不改变任何统计口径。另外，日期外键本身就是 20260915 这样的整数（YYYYMMDD），纯粹比较日期先后可以直接做数值比较，不必为此 JOIN 日期维度表。
-11. 输出必须仅包含一条完整 SQL 语句的纯文本，严禁使用```、```sql 等 Markdown代码块或任何格式化符号。
+11. 若错误信息指明「金额必须分币种」：给金额查询补上币种字段——合同金额 JOIN `fact_order` 取 `currency`，报价金额取 `fact_quotation.currency`，在 SELECT 与 GROUP BY 中带出币种，禁止把 CNY 与 USD 相加；排名 / 最高也要在每个币种内分别比较。若问题已明确限定出口 / 内销或美元 / 人民币，则显式加 `currency` 或 `trade_type` 过滤条件。
+12. 若错误信息指明「缺名次列」：用 `RANK() OVER (ORDER BY 排序字段 DESC) AS 名次` 包一层子查询，外层 `WHERE 名次 <= N` 并按名次排序，不得改变指标口径，也不得只靠 `LIMIT`。
+13. 若错误信息指明「按业务员统计必须过滤销售内勤」：JOIN `dim_employee` 并加 `employee_role = '业务员'`（或 `department = '业务部'`）；子查询 / CTE 与主查询里的业务员统计都要加，只加过滤条件，不改变指标口径。
+14. 若错误信息指明「车间加工量未按车间分组」：JOIN `dim_workshop`（ON `workshop_id`）并按 `workshop_name` 分组，每个车间一行；公司总产量如需同时展示，用子查询作为单独一列带出，绝不能与车间加工量相加。
+15. 若错误信息指明「金额必须分币种」且 SQL 用到新表：回款取 `fact_receipt.currency`、采购取 `fact_purchase_order.currency`、应收取 `fact_receivable.currency`，在 SELECT 与 GROUP BY 中带出币种，禁止 CNY 与 USD 相加；`fact_inventory_flow.amount` 与 `fact_order_cost` 的 `revenue_cny`/`total_cost`/`gross_profit` 已是 CNY，无需分币种。
+16. 修复新表相关 SQL 时保持口径：`fact_inventory_balance` 只取最新快照 `snapshot_date_id = 20260630`（或按 `snapshot_date_id` 分组），不能把 6 个月快照直接 SUM；应收固定 `snapshot_date_id = 20260630`；毛利率用 `SUM(gross_profit)/SUM(revenue_cny)` 而非 `AVG(gross_margin)`；回款率分子分母均用 USD×7.2 折 CNY；工单齐套率按 `COUNT(DISTINCT production_id)` 口径；采购到货及时率/平均延期只算 `po_status='已到货'`；新表数据时间范围为 2026 上半年（20260101~20260630）。
+17. **修复 JOIN 关联键时必须遵守语义层外键关系**：ON 只能是「子表外键列 = 语义层定义的目标表主键列」。`fact_receipt` / `fact_receivable` / `fact_order_cost` 关联 `fact_order` 一律用 `order_id = order_id`，绝不能因为两个表都有 `customer_id` 就写 `fr.customer_id = fo.customer_id`（那是把回款按客户扇出重复累加，金额会被放大）；`customer_id` 只用于关联 `dim_customer`。修复关联键时只改 ON 条件，不得改变统计指标、过滤条件和时间范围。若错误信息指出「一对多 JOIN 聚合扇出」，父表计数用 `COUNT(DISTINCT 父表主键)`，多个子表分别用子查询按父表主键聚合后再关联。
+18. 若「查询提示」已把员工别名解析为员工编号、或把相对时间锁定为具体日期区间，修复时保留并遵守这些过滤条件（直接用 `employee_id = '...'`，按提示的日期外键区间过滤）。
+19. 输出必须仅包含一条完整 SQL 语句的纯文本，严禁使用```、```sql 等 Markdown代码块或任何格式化符号。
 
 输出：

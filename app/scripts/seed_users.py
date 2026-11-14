@@ -77,6 +77,9 @@ async def _seed(password: str, supervisor_id: str):
                 print(f"✗ --supervisor 指定的 {supervisor_id} 不在业务部名单里：{salesmen}")
                 return 1
 
+            # 跨部门主管示例：主管账号除自身所在部门外，额外归属一个部门（可改）
+            supervisor_extra_departments = ("生产部",)
+
             for employee_id, employee_name in salesmen:
                 is_supervisor = employee_id == supervisor_id
                 plan.append(
@@ -88,6 +91,9 @@ async def _seed(password: str, supervisor_id: str):
                         role=ROLE_SALES_MANAGER if is_supervisor else ROLE_SALESMAN,
                         employee_id=employee_id,
                         status="active",
+                        scope_departments=(
+                            supervisor_extra_departments if is_supervisor else ()
+                        ),
                     )
                 )
 

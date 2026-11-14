@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.entities.user import User
@@ -102,6 +102,120 @@ class AppMySQLRepository:
                 created_at=created_at,
             )
         )
+
+    async def create_query_log(
+        self,
+        user_id: str | None,
+        question: str | None,
+        created_at: datetime,
+    ) -> int:
+
+        row = QueryLogMySQL(
+            user_id=user_id,
+            question=question,
+            status="running",
+            created_at=created_at,
+        )
+        self.session.add(row)
+        await self.session.flush()
+        await self.session.commit()
+        return row.id
+
+    async def finalize_query_log(
+        self,
+        log_id: int,
+        final_sql: str | None,
+        status: str,
+        answer_type: str | None,
+        answer_text: str | None,
+        result_json: list | None,
+        row_count: int | None,
+        elapsed_ms: int | None,
+        node_timings: dict[str, int] | None,
+        request_id: str | None,
+    ):
+
+        await self.session.execute(
+            update(QueryLogMySQL)
+            .where(QueryLogMySQL.id == log_id)
+            .values(
+                final_sql=final_sql,
+                status=status,
+                answer_type=answer_type,
+                answer_text=answer_text,
+                result_json=result_json,
+                row_count=row_count,
+                elapsed_ms=elapsed_ms,
+                node_timings=node_timings,
+                request_id=request_id,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+
+    @staticmethod
+    def _query_log_to_dict(row: QueryLogMySQL) -> dict[str, Any]:
+        return {
+            "id": row.id,
+            "user_id": row.user_id,
+            "question": row.question,
+            "final_sql": row.final_sql,
+            "status": row.status,
+            "answer_type": row.answer_type,
+            "answer_text": row.answer_text,
+            "result_json": row.result_json,
+            "row_count": row.row_count,
+            "elapsed_ms": row.elapsed_ms,
+            "node_timings": row.node_timings,
+            "feedback": row.feedback,
+            "feedback_reason": row.feedback_reason,
+            "feedback_at": row.feedback_at.isoformat() if row.feedback_at else None,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+
+    async def list_query_logs(self, user_id: str, limit: int = 20) -> list[dict[str, Any]]:
+
+        stmt = (
+            select(QueryLogMySQL)
+            .where(QueryLogMySQL.user_id == user_id)
+            .order_by(QueryLogMySQL.created_at.desc(), QueryLogMySQL.id.desc())
+            .limit(limit)
+        )
+        result = await self.session.execute(stmt)
+        return [self._query_log_to_dict(row) for row in result.scalars().all()]
+
+    async def set_query_feedback(
+        self,
+        query_id: int,
+        user_id: str,
+        feedback: str,
+        reason: str | None,
+    ) -> bool:
+
+        stmt = select(QueryLogMySQL).where(
+            QueryLogMySQL.id == query_id,
+            QueryLogMySQL.user_id == user_id,
+        )
+        result = await self.session.execute(stmt)
+        row = result.scalars().first()
+        if row is None:
+            return False
+        row.feedback = feedback
+        row.feedback_reason = reason
+        row.feedback_at = datetime.now()
+        await self.session.commit()
+        return True
+
+    async def list_bad_cases(self, limit: int = 200) -> list[dict[str, Any]]:
+
+        stmt = (
+            select(QueryLogMySQL)
+            .where(QueryLogMySQL.feedback == "down")
+            .order_by(QueryLogMySQL.feedback_at.desc(), QueryLogMySQL.id.desc())
+            .limit(limit)
+        )
+        result = await self.session.execute(stmt)
+        return [self._query_log_to_dict(row) for row in result.scalars().all()]
 
     def add_change_log(
         self,

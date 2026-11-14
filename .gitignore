@@ -15,7 +15,7 @@ wheels/
 # 日志文件
 logs/
 
-# app/scripts/eval_recall.py 的向量缓存（bge-m3 现算的 86 个字段向量，纯本地）
+# app/scripts/eval_recall.py 的向量缓存（bge-m3 现算的字段向量，纯本地）
 .eval_recall_cache.json
 
 # 临时/残留文件（临时脚本、临时导出）

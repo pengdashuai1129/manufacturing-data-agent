@@ -1,5 +1,5 @@
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.entities.column_info import ColumnInfo
@@ -43,6 +43,17 @@ class MetaMySQLRepository:
                 for column_metric in column_metrics
             ]
         )
+
+    async def clear_all(self):
+        # 重建知识库前清空四张元数据表，避免主键冲突与旧行残留
+        for model in (
+            ColumnMetricMySQL,
+            MetricInfoMySQL,
+            ColumnInfoMySQL,
+            TableInfoMySQL,
+        ):
+            await self.session.execute(delete(model))
+        await self.session.commit()
 
     async def get_column_info_by_id(self, id: str) -> ColumnInfo | None:
 

@@ -36,7 +36,7 @@ TABLES = [
      ["product_id", "product_name", "product_type", "heating_type", "material",
       "spec", "unit_weight"]),
     ("dim_employee.csv", "dim_employee",
-     ["employee_id", "employee_name", "department", "employee_role"]),
+     ["employee_id", "employee_name", "department", "employee_role", "alias"]),
     ("dim_workshop.csv", "dim_workshop", ["workshop_id", "workshop_name"]),
     ("fact_quotation.csv", "fact_quotation",
      ["quotation_id", "customer_id", "product_id", "employee_id", "quote_date_id",
@@ -58,6 +58,41 @@ TABLES = [
      ["process_id", "production_id", "workshop_id", "process_seq",
       "process_plan_quantity", "process_output", "defect_quantity", "defect_type",
       "process_done_date_id"]),
+    # ---- 扩表（v2）----
+    ("dim_supplier.csv", "dim_supplier",
+     ["supplier_id", "supplier_name", "material_category", "region",
+      "supplier_level", "payment_term_days", "currency", "cooperation_status"]),
+    ("dim_material.csv", "dim_material",
+     ["material_id", "material_name", "material_type", "spec", "unit", "unit_cost",
+      "safety_stock", "lead_time_days", "supplier_id", "warehouse_id"]),
+    ("dim_warehouse.csv", "dim_warehouse",
+     ["warehouse_id", "warehouse_name", "warehouse_type", "location"]),
+    ("fact_purchase_order.csv", "fact_purchase_order",
+     ["po_id", "supplier_id", "material_id", "order_date_id", "promised_date_id",
+      "actual_arrival_date_id", "quantity", "currency", "amount", "delay_days",
+      "is_on_time", "po_status", "delay_reason"]),
+    ("fact_inventory_flow.csv", "fact_inventory_flow",
+     ["flow_id", "material_id", "warehouse_id", "flow_date_id", "flow_type",
+      "quantity", "amount", "source_id", "source_type"]),
+    ("fact_inventory_balance.csv", "fact_inventory_balance",
+     ["balance_id", "material_id", "warehouse_id", "snapshot_date_id",
+      "begin_qty", "begin_amount", "in_qty", "out_qty", "end_qty", "end_amount",
+      "safety_stock", "is_below_safety"]),
+    ("fact_production_material.csv", "fact_production_material",
+     ["req_id", "production_id", "order_id", "material_id", "required_qty",
+      "issued_qty", "shortage_qty", "unit_cost", "required_date_id",
+      "kitting_status", "shortage_reason"]),
+    ("fact_receipt.csv", "fact_receipt",
+     ["receipt_id", "order_id", "customer_id", "receipt_date_id", "currency",
+      "amount", "payment_stage", "payment_method"]),
+    ("fact_receivable.csv", "fact_receivable",
+     ["ar_id", "order_id", "customer_id", "snapshot_date_id", "currency",
+      "invoice_amount", "received_amount", "outstanding_amount", "due_date_id",
+      "overdue_days", "aging_bucket"]),
+    ("fact_order_cost.csv", "fact_order_cost",
+     ["cost_id", "item_id", "order_id", "product_id", "currency", "revenue_amount",
+      "revenue_cny", "material_cost", "labor_cost", "overhead_cost", "total_cost",
+      "gross_profit", "gross_margin"]),
 ]
 
 INT_COLS = {
@@ -66,8 +101,18 @@ INT_COLS = {
     "process_done_date_id", "process_seq", "process_plan_quantity", "process_output",
     "defect_quantity", "plan_quantity", "output_quantity", "quantity", "quote_quantity",
     "sample_quantity", "delay_days",
+    # 扩表（v2）
+    "payment_term_days", "safety_stock", "lead_time_days", "promised_date_id",
+    "actual_arrival_date_id", "flow_date_id", "snapshot_date_id", "begin_qty",
+    "in_qty", "out_qty", "end_qty", "required_qty", "issued_qty", "shortage_qty",
+    "required_date_id", "receipt_date_id", "overdue_days",
 }
-FLOAT_COLS = {"unit_weight", "total_weight", "amount", "quote_amount"}
+FLOAT_COLS = {"unit_weight", "total_weight", "amount", "quote_amount",
+              # 扩表（v2）
+              "unit_cost", "begin_amount", "end_amount", "invoice_amount",
+              "received_amount", "outstanding_amount", "revenue_amount",
+              "revenue_cny", "material_cost", "labor_cost", "overhead_cost",
+              "total_cost", "gross_profit", "gross_margin"}
 
 
 
@@ -76,7 +121,8 @@ def load_all():
     for fname, table, cols in TABLES:
         path = DATA_DIR / fname
         if not path.exists():
-            print(f"缺少 {path} —— 先跑 `uv run python -m app.scripts.step1_generate_fact_csv`")
+            print(f"缺少 {path} —— 先跑 `uv run python -m app.scripts.step1_generate_fact_csv`"
+                  f" 和 `uv run python -m app.scripts.step3_generate_extended_csv`")
             sys.exit(1)
         with open(path, encoding="utf-8-sig") as fh:
             data[table] = [{c: num(r.get(c)) for c in cols} for r in csv.DictReader(fh)]
@@ -88,7 +134,7 @@ def load_all():
 def load_to_mysql(cursor, d):
     for _, table, _ in TABLES:
         cursor.execute(f"DELETE FROM {table}")
-    print("  （已清空这 10 张表，保证是全量重载）")
+    print(f"  （已清空这 {len(TABLES)} 张表，保证是全量重载）")
 
     for fname, table, cols in TABLES:
         rows = [[i(r[c]) if c in INT_COLS else

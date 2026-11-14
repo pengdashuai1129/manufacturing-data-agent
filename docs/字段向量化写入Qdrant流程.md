@@ -266,7 +266,7 @@ service = MetaKnowledgeService(
   → 拿到字段名 amount、类型 decimal(12,2)、描述、所属表 fact_order_item
 ```
 
-整个 86 个字段的流程：每个字段都这样拆，最终 Qdrant 的 `column_info_collection` 里有 `86 × (至少 2 + 别名个数)` 个点。
+整个 186 个字段的流程：每个字段都这样拆，最终 Qdrant 的 `column_info_collection` 里有 `186 × (至少 2 + 别名个数)` 个点。
 
 ---
 

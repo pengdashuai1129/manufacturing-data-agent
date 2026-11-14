@@ -33,7 +33,7 @@
 
     .app {
       width: 100%;
-      max-width: 880px;
+      max-width: 1120px;
       height: 100%;
       max-height: 920px;
       display: flex;
@@ -201,7 +201,14 @@
       border: 1px solid #fecaca;
     }
 
+    .answer-box {
+      background: #eff6ff; color: #1e3a8a;
+      padding: 10px 12px; border-radius: 10px; font-size: 14px;
+      border: 1px solid #bfdbfe; white-space: pre-wrap; line-height: 1.6;
+    }
+
     .assistant .progress:empty,
+    .assistant .answer:empty,
     .assistant .sql:empty,
     .assistant .result:empty,
     .assistant .error:empty { display: none; }
@@ -382,6 +389,298 @@
     .recent tbody tr { cursor: pointer; }
     .recent tbody tr:hover { background: #f8fafc; }
     .muted { color: var(--muted); font-weight: 400; }
+
+    .query-layout { flex: 1; min-height: 0; display: flex; position: relative; }
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(180deg, #f6f4ff 0%, #eef1ff 100%);
+      border-right: 1px solid #e0e7ff;
+    }
+    .sidebar[hidden] { display: none; }
+    .query-layout.sidebar-collapsed .sidebar { display: none; }
+    .sidebar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 14px 12px 8px 16px;
+    }
+    .sidebar-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      letter-spacing: 0.3px;
+    }
+    .sidebar-toggle {
+      border: 1px solid #ddd6fe;
+      background: rgba(255, 255, 255, 0.75);
+      color: var(--primary);
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      font-family: inherit;
+      flex-shrink: 0;
+    }
+    .sidebar-toggle:hover { background: #fff; border-color: var(--primary); }
+    .sidebar-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 2px 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sidebar-group-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary-2);
+      margin: 8px 2px 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      letter-spacing: 0.5px;
+    }
+    .sidebar-group-title::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--primary), var(--primary-2));
+    }
+    .example-item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid #e0e7ff;
+      background: rgba(255, 255, 255, 0.9);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 13px;
+      line-height: 1.5;
+      font-family: inherit;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, box-shadow 0.15s, transform 0.15s;
+    }
+    .example-item:hover:not(:disabled) {
+      border-color: var(--primary);
+      color: var(--primary-dark);
+      background: #fff;
+      box-shadow: 0 3px 10px rgba(79, 70, 229, 0.15);
+      transform: translateX(2px);
+    }
+    .example-item:disabled { opacity: 0.45; cursor: not-allowed; }
+    .chat-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .sidebar-reopen-bar { display: flex; padding: 8px 16px 0; background: #f8fafc; }
+    .sidebar-reopen-bar[hidden] { display: none; }
+    .sidebar-reopen-btn {
+      border: 1px solid #ddd6fe;
+      background: #fff;
+      color: var(--primary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .sidebar-reopen-btn:hover { background: #f5f3ff; border-color: var(--primary); }
+    .sidebar-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      z-index: 15;
+    }
+    .sidebar-backdrop[hidden] { display: none; }
+
+    @media (max-width: 720px) {
+      .sidebar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        z-index: 20;
+        width: min(80%, 268px);
+        box-shadow: 4px 0 20px rgba(15, 23, 42, 0.2);
+      }
+    }
+
+    .elapsed {
+      font-size: 12px;
+      color: var(--muted);
+      align-self: center;
+      margin-right: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .elapsed[hidden] { display: none; }
+
+    .feedback-row {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .feedback-row[hidden] { display: none; }
+    .fb-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 5px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .fb-btn:hover { border-color: var(--primary); color: var(--primary-dark); }
+    .fb-btn:disabled { opacity: 0.55; cursor: default; }
+    .fb-btn.selected-up { background: var(--green-bg); border-color: #6ee7b7; color: var(--green); }
+    .fb-btn.selected-down { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
+    .fb-done { color: var(--muted); font-size: 12px; }
+    .feedback-form { display: flex; gap: 6px; width: 100%; margin-top: 4px; }
+    .feedback-form input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      color: var(--text);
+    }
+    .feedback-form input:focus { outline: none; border-color: var(--primary); }
+    .fb-submit {
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .fb-submit:disabled { opacity: 0.55; cursor: default; }
+
+    .history-list { display: flex; flex-direction: column; gap: 6px; }
+    .history-empty { font-size: 12px; color: var(--muted); padding: 4px 2px; }
+    .history-item {
+      width: 100%;
+      text-align: left;
+      border: 1px solid #e0e7ff;
+      background: rgba(255, 255, 255, 0.75);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 7px 9px;
+      font-size: 12px;
+      line-height: 1.45;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .history-item:hover { border-color: var(--primary); background: #fff; }
+    .history-item .h-time { color: var(--muted); font-size: 11px; margin-right: 4px; }
+    .history-item .h-badge { float: right; font-size: 11px; color: var(--muted); }
+    .history-item .h-badge.bad { color: #b91c1c; }
+    .history-item .h-badge.good { color: var(--green); }
+
+    #briefing-btn {
+      border: 1px solid #ddd6fe;
+      background: #f5f3ff;
+      color: var(--primary-dark);
+      border-radius: 12px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #briefing-btn:hover:not(:disabled) { background: #ede9fe; border-color: var(--primary); }
+    #briefing-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .briefing-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 60;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px;
+      overflow-y: auto;
+    }
+    .briefing-modal[hidden] { display: none; }
+    .briefing-sheet {
+      background: #fff;
+      width: min(920px, 100%);
+      border-radius: 14px;
+      padding: 22px 28px 28px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+    }
+    .briefing-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .briefing-actions button[hidden] { display: none; }
+    .briefing-head h1 { font-size: 22px; margin-bottom: 8px; }
+    .briefing-meta { font-size: 12px; color: var(--muted); line-height: 1.7; }
+    .briefing-head { border-bottom: 2px solid var(--border); padding-bottom: 12px; margin-bottom: 14px; }
+    .briefing-section { margin-bottom: 18px; }
+    .briefing-section h2 { font-size: 15px; margin-bottom: 6px; color: var(--text); }
+    .briefing-q { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+    .briefing-progress { font-size: 14px; }
+    .bp-title { font-weight: 600; margin-bottom: 10px; }
+    .bp-item {
+      padding: 8px 10px;
+      border-radius: 8px;
+      margin-bottom: 6px;
+      font-size: 13px;
+      background: #f1f5f9;
+      color: var(--text);
+    }
+    .bp-item.pending { color: var(--muted); }
+    .bp-item.running { background: #fef3c7; color: #b45309; }
+    .bp-item.done { background: var(--green-bg); color: var(--green); }
+    .bp-item.err { background: #fee2e2; color: #b91c1c; }
+
+    @media print {
+      html, body {
+        height: auto !important;
+        display: block !important;
+        background: #fff !important;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      .app { display: none !important; }
+      .briefing-modal {
+        display: block !important;
+        position: static !important;
+        background: #fff !important;
+        padding: 0 !important;
+        overflow: visible !important;
+      }
+      .briefing-sheet {
+        width: 100% !important;
+        max-width: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+      }
+      .briefing-actions { display: none !important; }
+      .briefing-section { break-inside: avoid; }
+      .table-wrap { overflow: visible !important; }
+    }
   </style>
 </head>
 <body>
@@ -408,11 +707,28 @@
     </div>
 
     <div class="panel" id="panel-query">
-      <div id="messages"></div>
-      <div class="input-row">
-        <input id="query-input" type="text"
-               placeholder="输入问题，例如：今年各业务员的中标率是多少？">
-        <button id="send-btn">发送</button>
+      <div class="query-layout" id="query-layout">
+        <aside class="sidebar" id="examples-sidebar" hidden>
+          <div class="sidebar-head">
+            <span class="sidebar-title">💡 试试这样问</span>
+            <button class="sidebar-toggle" id="sidebar-toggle"
+                    title="收起常用问题" aria-label="收起常用问题">‹</button>
+          </div>
+          <div class="sidebar-body" id="sidebar-body"></div>
+        </aside>
+        <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+        <div class="chat-col">
+          <div class="sidebar-reopen-bar" id="sidebar-reopen-bar" hidden>
+            <button class="sidebar-reopen-btn" id="sidebar-reopen-btn">💡 常用问题</button>
+          </div>
+          <div id="messages"></div>
+          <div class="input-row">
+            <button id="briefing-btn" type="button" title="按角色模板自动跑预置问题组，生成一页可打印的周会简报">📋 生成周会简报</button>
+            <input id="query-input" type="text"
+                   placeholder="输入问题，例如：今年各业务员的中标率是多少？">
+            <button id="send-btn">发送</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -539,6 +855,36 @@
           有错的话会一次把每一行的每一处都列出来。
         </div>
       </div>
+
+      <div class="card" id="admin-badcase-card" hidden>
+        <h3>问数反馈 · Bad Case 管理 <span class="muted">管理员可见</span></h3>
+        <div class="entry-actions">
+          <button class="btn btn-ghost" id="load-badcases-btn">加载 Bad Case</button>
+          <button class="btn btn-primary" id="export-badcases-btn">导出到评测草稿</button>
+          <span class="muted" id="badcases-hint" style="font-size:12px"></span>
+        </div>
+        <div style="max-height:220px;overflow:auto;margin-top:8px">
+          <table class="recent">
+            <thead>
+              <tr><th>#</th><th>账号</th><th>问题</th><th>反馈原因</th><th>状态</th><th>反馈时间</th></tr>
+            </thead>
+            <tbody id="badcases-body">
+              <tr><td colspan="6" class="muted">点「加载 Bad Case」查看用户标记「不对」的记录</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="briefing-modal" id="briefing-modal" hidden>
+    <div class="briefing-sheet">
+      <div class="briefing-actions">
+        <button class="btn btn-ghost" id="briefing-md-btn" hidden>下载 Markdown</button>
+        <button class="btn btn-primary" id="briefing-print-btn" hidden>打印</button>
+        <button class="btn btn-ghost" id="briefing-close-btn">关闭</button>
+      </div>
+      <div class="briefing-body" id="briefing-body"></div>
     </div>
   </div>
 
@@ -559,10 +905,156 @@
     const userNameEl = document.getElementById('user-name');
     const userRoleEl = document.getElementById('user-role');
     const logoutBtn = document.getElementById('logout-btn');
+    const queryLayout = document.getElementById('query-layout');
+    const examplesSidebar = document.getElementById('examples-sidebar');
+    const sidebarBody = document.getElementById('sidebar-body');
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    const sidebarReopenBar = document.getElementById('sidebar-reopen-bar');
+    const sidebarReopenBtn = document.getElementById('sidebar-reopen-btn');
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+
+    const Q = {
+      bossGrossProfit: '今年到现在赚了多少毛利？',
+      bossProductMargin: '哪些产品毛利率最高、哪些在亏？',
+      bossPayment: '按币种看，今年回款率和逾期应收各多少？',
+      bossStock: '库存占了多少钱、周转怎么样？',
+      bossDelayedOrders: '2026 年延期发货的订单有哪些？',
+      bossWinRate: '各业务员中标率是多少？',
+      mgrContract: '按币种看，我们部门今年合同额是多少？',
+      mgrReceipt: '按币种看，我们部门今年回款是多少？',
+      mgrOverdueAR: '我们部门各业务员的逾期应收是多少？',
+      mgrUnshipped: '我们部门哪些订单已经过了交期还没发货？',
+      mgrWinRate: '我们部门今年中标率是多少？',
+      repContract: '我今年签了多少合同额？',
+      repVague: '我上个月做了多少？',
+      repAR: '我的客户还有多少没回款？',
+      repDelayed: '我名下哪些订单延期了？',
+    };
+    const BOSS_QUESTIONS = [
+      Q.bossGrossProfit,
+      Q.bossProductMargin,
+      Q.bossPayment,
+      Q.bossStock,
+      Q.bossDelayedOrders,
+      Q.bossWinRate,
+    ];
+    const MANAGER_QUESTIONS = [
+      Q.mgrContract,
+      Q.mgrReceipt,
+      Q.mgrOverdueAR,
+      Q.mgrUnshipped,
+      Q.mgrWinRate,
+    ];
+    const SALESMAN_QUESTIONS = [
+      Q.repContract,
+      Q.repVague,
+      Q.repAR,
+      Q.repDelayed,
+    ];
+    const EXAMPLE_GROUPS = {
+      admin: [{ title: '老板常问', items: BOSS_QUESTIONS }],
+      boss: [{ title: '老板常问', items: BOSS_QUESTIONS }],
+      sales_manager: [{ title: '主管常问', items: MANAGER_QUESTIONS }],
+      salesman: [{ title: '我常问', items: SALESMAN_QUESTIONS }],
+    };
+
+    // 周会简报模板：boss：毛利、产品毛利率、回款率与逾期、延期订单；
+    // 主管：部门合同额、回款、过交期未发货；业务员：本人的合同额、回款、延期订单。
+    // 题目全部复用侧边栏题单，逐题调用现有 /api/query。
+    const BRIEFING_TEMPLATES = {
+      boss: [
+        { label: '毛利', question: Q.bossGrossProfit },
+        { label: '产品毛利率', question: Q.bossProductMargin },
+        { label: '回款率与逾期应收', question: Q.bossPayment },
+        { label: '延期订单', question: Q.bossDelayedOrders },
+      ],
+      sales_manager: [
+        { label: '部门合同额', question: Q.mgrContract },
+        { label: '部门回款', question: Q.mgrReceipt },
+        { label: '过交期未发货订单', question: Q.mgrUnshipped },
+      ],
+      salesman: [
+        { label: '我的合同额', question: Q.repContract },
+        { label: '我的回款', question: Q.repAR },
+        { label: '我的延期订单', question: Q.repDelayed },
+      ],
+    };
+    const ROLE_LABELS = {
+      admin: '管理员',
+      boss: '老板',
+      sales_manager: '业务主管',
+      salesman: '业务员',
+    };
+    const DATA_WATERMARK =
+      '数据水位：销售 / 生产 11 张表覆盖 2025-01 ~ 2026-10；' +
+      '采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利 10 张表覆盖 2026-01-01 ~ 2026-06-30' +
+      '（库存与应收为 2026-06-30 快照）。';
 
     let currentAssistant = null;
     let pendingEl = null;
     let currentUser = null;
+    let sending = false;
+    let sidebarCollapsed = false;
+    let briefingRunning = false;
+    let lastBriefing = null;
+    const briefingBtn = document.getElementById('briefing-btn');
+    const briefingModal = document.getElementById('briefing-modal');
+    const briefingBody = document.getElementById('briefing-body');
+    const briefingPrintBtn = document.getElementById('briefing-print-btn');
+    const briefingMdBtn = document.getElementById('briefing-md-btn');
+    const briefingCloseBtn = document.getElementById('briefing-close-btn');
+
+    function isNarrowScreen() {
+      return window.matchMedia('(max-width: 720px)').matches;
+    }
+
+    function applySidebarState() {
+      queryLayout.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+      if (examplesSidebar.hidden) return;
+      sidebarReopenBar.hidden = !sidebarCollapsed;
+      sidebarBackdrop.hidden = !(isNarrowScreen() && !sidebarCollapsed);
+    }
+
+    function setSidebarCollapsed(collapsed) {
+      sidebarCollapsed = collapsed;
+      applySidebarState();
+    }
+
+    function renderExamples(user) {
+      const groups = EXAMPLE_GROUPS[user.role] || EXAMPLE_GROUPS.boss;
+      sidebarBody.innerHTML = '';
+      groups.forEach((group) => {
+        const title = document.createElement('div');
+        title.className = 'sidebar-group-title';
+        title.textContent = group.title;
+        sidebarBody.appendChild(title);
+        group.items.forEach((q) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'example-item';
+          btn.textContent = q;
+          btn.addEventListener('click', () => {
+            if (sending || briefingRunning) return;
+            if (isNarrowScreen()) setSidebarCollapsed(true);
+            inputEl.value = q;
+            sendQuery();
+          });
+          sidebarBody.appendChild(btn);
+        });
+      });
+      const histTitle = document.createElement('div');
+      histTitle.className = 'sidebar-group-title';
+      histTitle.textContent = '🕘 最近历史';
+      const histList = document.createElement('div');
+      histList.className = 'history-list';
+      histList.id = 'history-list';
+      histList.innerHTML = '<div class="history-empty">加载中…</div>';
+      sidebarBody.appendChild(histTitle);
+      sidebarBody.appendChild(histList);
+      examplesSidebar.hidden = false;
+      sidebarCollapsed = isNarrowScreen();
+      applySidebarState();
+    }
 
     function scrollToBottom() {
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -583,10 +1075,12 @@
       wrapper.innerHTML = `
         <div class="avatar">🤖</div>
         <div class="bubble">
-          <div class="progress"></div>
+          <div class="progress"><span class="elapsed" hidden></span></div>
+          <div class="answer"></div>
           <div class="sql"></div>
           <div class="result"></div>
           <div class="error"></div>
+          <div class="feedback-row" hidden></div>
         </div>
       `;
       messagesEl.appendChild(wrapper);
@@ -594,9 +1088,14 @@
       const bubble = wrapper.querySelector('.bubble');
       return {
         progress: bubble.querySelector('.progress'),
+        elapsed: bubble.querySelector('.elapsed'),
+        answer: bubble.querySelector('.answer'),
         sql: bubble.querySelector('.sql'),
         result: bubble.querySelector('.result'),
         error: bubble.querySelector('.error'),
+        feedback: bubble.querySelector('.feedback-row'),
+        queryId: null,
+        isHistory: false,
       };
     }
 
@@ -701,17 +1200,81 @@
       scrollToBottom();
     }
 
+    function setAnswer(message) {
+      currentAssistant.answer.innerHTML =
+        '<div class="answer-box">' + escapeHtml(message) + '</div>';
+      scrollToBottom();
+    }
+
     function handleMessage(msg) {
       switch (msg.type) {
-        case 'progress': addProgressStep(msg.label); break;
+        case 'start':
+          if (currentAssistant) currentAssistant.queryId = msg.query_id;
+          break;
+        case 'progress':
+          if (currentAssistant && currentAssistant.elapsed && typeof msg.elapsed_ms === 'number') {
+            currentAssistant.elapsed.textContent = '已耗时 ' + (msg.elapsed_ms / 1000).toFixed(1) + 's';
+          }
+          addProgressStep(msg.label);
+          break;
+        case 'answer':   setAnswer(msg.message); break;
         case 'sql':      setSql(msg.sql); break;
+        case 'sql_final':
+          if (msg.note) {
+            const noteEl = document.createElement('div');
+            noteEl.className = 'muted';
+            noteEl.style.cssText = 'font-size:12px;margin-top:4px';
+            noteEl.textContent = msg.note;
+            currentAssistant.sql.appendChild(noteEl);
+          }
+          break;
         case 'result':   setResult(msg.result); break;
         case 'error':    showError(msg.message); break;
         default:         console.warn('未知消息类型：', msg); break;
       }
     }
 
+    async function streamQuery(rawQuery, onEvent) {
+      const response = await fetch('/api/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: rawQuery }),
+      });
+
+      if (response.status === 401) {
+        location.replace('/');
+        throw new Error('未登录或登录已过期');
+      }
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status + ' ' + response.statusText);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let idx;
+        while ((idx = buffer.indexOf('\n\n')) !== -1) {
+          const raw = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          const data = raw.replace(/^data:\s*/, '').trim();
+          if (!data) continue;
+          try {
+            onEvent(JSON.parse(data));
+          } catch (err) {
+            console.error('SSE 消息解析失败：', raw, err);
+          }
+        }
+      }
+    }
+
     async function sendQuery() {
+      if (sending || briefingRunning) return;
       const query = inputEl.value.trim();
       if (!query) return;
 
@@ -721,56 +1284,430 @@
       setPending(true);
       setSending(true);
 
+      const startedAt = performance.now();
+      const elapsedEl = currentAssistant.elapsed;
+      let lastElapsedMs = 0;
+      elapsedEl.hidden = false;
+      elapsedEl.textContent = '已耗时 0.0s';
+      const timer = setInterval(() => {
+        const sec = (performance.now() - startedAt) / 1000;
+        elapsedEl.textContent = '已耗时 ' + sec.toFixed(1) + 's';
+      }, 100);
+
       try {
-        const response = await fetch('/api/query', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: query }),
-        });
-
-        if (response.status === 401) {
-          location.replace('/');
-          return;
-        }
-        if (!response.ok) {
-          throw new Error('HTTP ' + response.status + ' ' + response.statusText);
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          let idx;
-          while ((idx = buffer.indexOf('\n\n')) !== -1) {
-            const raw = buffer.slice(0, idx);
-            buffer = buffer.slice(idx + 2);
-            const data = raw.replace(/^data:\s*/, '').trim();
-            if (!data) continue;
-            try {
-              handleMessage(JSON.parse(data));
-            } catch (err) {
-              console.error('SSE 消息解析失败：', raw, err);
-            }
+        await streamQuery(query, (msg) => {
+          if (msg.type === 'progress' && typeof msg.elapsed_ms === 'number') {
+            lastElapsedMs = msg.elapsed_ms;
           }
-        }
+          handleMessage(msg);
+        });
       } catch (err) {
         showError('请求失败：' + err.message);
       } finally {
+        clearInterval(timer);
+        const totalMs = Math.max(lastElapsedMs, performance.now() - startedAt);
+        elapsedEl.textContent = '耗时 ' + (totalMs / 1000).toFixed(1) + 's';
         setPending(false);
         setSending(false);
+        if (currentAssistant && currentAssistant.queryId != null && !currentAssistant.isHistory) {
+          attachFeedback(currentAssistant, currentAssistant.queryId);
+        }
+        loadHistory();
       }
     }
 
-    function setSending(sending) {
-      sendBtn.disabled = sending;
-      sendBtn.textContent = sending ? '查询中…' : '发送';
-      inputEl.disabled = sending;
+    function setSending(isSending) {
+      sending = isSending;
+      sendBtn.disabled = isSending;
+      sendBtn.textContent = isSending ? '查询中…' : '发送';
+      inputEl.disabled = isSending;
+      briefingBtn.disabled = isSending || briefingRunning;
+      sidebarBody.querySelectorAll('.example-item').forEach((btn) => {
+        btn.disabled = isSending || briefingRunning;
+      });
     }
+
+    function fmtTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      const pad = (n) => String(n).padStart(2, '0');
+      return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    async function postFeedback(queryId, verdict, reason) {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query_id: queryId, feedback: verdict, reason: reason || null }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error((data && data.detail) || ('HTTP ' + res.status));
+      }
+      return data;
+    }
+
+    function attachFeedback(assistant, queryId) {
+      const row = assistant.feedback;
+      if (!row) return;
+      row.hidden = false;
+      row.innerHTML = '';
+      const label = document.createElement('span');
+      label.textContent = '这条回答：';
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'fb-btn';
+      upBtn.textContent = '👍 对';
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'fb-btn';
+      downBtn.textContent = '👎 不对';
+      upBtn.addEventListener('click', () => submitFeedback(row, queryId, 'up', '', upBtn, downBtn));
+      downBtn.addEventListener('click', () => openFeedbackReason(row, queryId, upBtn, downBtn));
+      row.append(label, upBtn, downBtn);
+    }
+
+    function markFeedbackDone(row, verdict, reason) {
+      row.innerHTML = '';
+      const done = document.createElement('span');
+      done.className = 'fb-done';
+      done.textContent = '已记录反馈：' + (verdict === 'up' ? '对' : '不对')
+        + (reason ? '（' + reason + '）' : '');
+      row.appendChild(done);
+    }
+
+    async function submitFeedback(row, queryId, verdict, reason, upBtn, downBtn) {
+      if (upBtn) upBtn.disabled = true;
+      if (downBtn) downBtn.disabled = true;
+      try {
+        await postFeedback(queryId, verdict, reason);
+        markFeedbackDone(row, verdict, reason);
+        loadHistory();
+      } catch (err) {
+        if (upBtn) upBtn.disabled = false;
+        if (downBtn) downBtn.disabled = false;
+        const errEl = document.createElement('span');
+        errEl.style.color = '#b91c1c';
+        errEl.textContent = '反馈提交失败：' + err.message;
+        row.appendChild(errEl);
+      }
+    }
+
+    function openFeedbackReason(row, queryId, upBtn, downBtn) {
+      if (row.querySelector('.feedback-form')) {
+        row.querySelector('.feedback-form input').focus();
+        return;
+      }
+      const form = document.createElement('div');
+      form.className = 'feedback-form';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 500;
+      input.placeholder = '哪里不对？（可选，一句话即可，例如：币种没分开 / 口径错了）';
+      const submit = document.createElement('button');
+      submit.type = 'button';
+      submit.className = 'fb-submit';
+      submit.textContent = '提交';
+      submit.addEventListener('click', () => {
+        submit.disabled = true;
+        submitFeedback(row, queryId, 'down', input.value.trim(), upBtn, downBtn);
+      });
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submit.click();
+        }
+      });
+      form.append(input, submit);
+      row.appendChild(form);
+      input.focus();
+    }
+
+    async function loadHistory() {
+      const list = document.getElementById('history-list');
+      if (!list) return;
+      try {
+        const res = await fetch('/api/history?limit=20');
+        if (!res.ok) return;
+        const data = await res.json();
+        list.innerHTML = '';
+        if (!data.history || !data.history.length) {
+          list.innerHTML = '<div class="history-empty">还没有查询记录</div>';
+          return;
+        }
+        data.history.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'history-item';
+          const badge = item.feedback === 'up' ? '✅' : (item.feedback === 'down' ? '❌' : '');
+          const q = item.question || '';
+          const shortQ = q.length > 26 ? q.slice(0, 26) + '…' : q;
+          btn.innerHTML = '<span class="h-badge ' + (item.feedback === 'down' ? 'bad' : 'good') + '">'
+            + badge + '</span><span class="h-time">' + escapeHtml(fmtTime(item.created_at)) + '</span>'
+            + escapeHtml(shortQ);
+          btn.title = q;
+          btn.addEventListener('click', () => {
+            if (sending || briefingRunning) return;
+            if (isNarrowScreen()) setSidebarCollapsed(true);
+            renderHistoryItem(item);
+          });
+          list.appendChild(btn);
+        });
+      } catch (err) {
+        console.warn('加载历史失败：', err);
+      }
+    }
+
+    function fillAssistantFromHistory(item) {
+      const assistant = addAssistantMessage();
+      assistant.isHistory = true;
+      assistant.progress.remove();
+      assistant.queryId = item.id;
+      const status = item.status || '';
+      if (status === 'clarify' || status === 'no_data') {
+        assistant.answer.innerHTML = '<div class="answer-box">' + escapeHtml(item.answer_text || '') + '</div>';
+      } else if (status === 'rejected' || status === 'error' || status === 'running') {
+        if (item.answer_text) {
+          assistant.error.innerHTML = '<div class="error-box">⚠️ ' + escapeHtml(item.answer_text) + '</div>';
+        }
+      } else {
+        if (Array.isArray(item.result_json)) {
+          assistant.result.innerHTML = '<div class="section-title">查询结果</div>' + renderTable(item.result_json);
+        } else if (item.answer_text) {
+          assistant.answer.innerHTML = '<div class="answer-box">' + escapeHtml(item.answer_text) + '</div>';
+        }
+      }
+      if (item.final_sql && status === 'ok') {
+        assistant.sql.innerHTML =
+          '<div class="code-block">' +
+            '<div class="code-header"><span>SQL</span>' +
+              '<button class="copy-btn" onclick="copySql(this)">复制</button></div>' +
+            '<pre><code>' + escapeHtml(item.final_sql) + '</code></pre>' +
+          '</div>';
+      }
+      if (item.feedback) {
+        assistant.feedback.hidden = false;
+        markFeedbackDone(assistant.feedback, item.feedback, item.feedback_reason || '');
+      } else if (item.id != null) {
+        attachFeedback(assistant, item.id);
+      }
+    }
+
+    function renderHistoryItem(item) {
+      addUserMessage(item.question || '');
+      fillAssistantFromHistory(item);
+      scrollToBottom();
+    }
+
+    function resultToMarkdownTable(result) {
+      if (!Array.isArray(result) || result.length === 0) return '（查询无结果）';
+      const cols = Object.keys(result[0]);
+      const esc = (v) => String(v == null ? '' : v).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+      const lines = [
+        '| ' + cols.map(esc).join(' | ') + ' |',
+        '| ' + cols.map(() => '---').join(' | ') + ' |',
+      ];
+      result.forEach((row) => {
+        lines.push('| ' + cols.map((c) => esc(row[c])).join(' | ') + ' |');
+      });
+      return lines.join('\n');
+    }
+
+    function briefingRoleKey() {
+      if (!currentUser) return 'boss';
+      return currentUser.role === 'admin' ? 'boss' : currentUser.role;
+    }
+
+    function roleLabelOf(role) {
+      return ROLE_LABELS[role] || role;
+    }
+
+    function briefingMarkdown(briefing) {
+      const genText = briefing.generatedAt.toLocaleString('zh-CN', { hour12: false });
+      const lines = [
+        '# 周会经营简报',
+        '',
+        '- 角色模板：' + roleLabelOf(briefing.templateRole),
+        '- 生成人：' + (currentUser ? (currentUser.display_name || currentUser.username) : ''),
+        '- 生成时间：' + genText,
+        '- ' + DATA_WATERMARK,
+        '',
+      ];
+      briefing.items.forEach((it, idx) => {
+        lines.push('## ' + (idx + 1) + '. ' + it.label, '', '**问：** ' + it.question, '');
+        if (it.error) {
+          lines.push('> ⚠️ ' + it.error);
+        } else if (Array.isArray(it.result)) {
+          lines.push(resultToMarkdownTable(it.result));
+        } else if (it.answer) {
+          lines.push(it.answer);
+        } else {
+          lines.push('（无返回内容）');
+        }
+        lines.push('', '---', '');
+      });
+      return lines.join('\n');
+    }
+
+    function renderBriefing(briefing) {
+      const genText = briefing.generatedAt.toLocaleString('zh-CN', { hour12: false });
+      let html = '<div class="briefing-head"><h1>周会经营简报</h1>'
+        + '<div class="briefing-meta">角色模板：' + escapeHtml(roleLabelOf(briefing.templateRole))
+        + ' ｜ 生成人：' + escapeHtml(currentUser ? (currentUser.display_name || currentUser.username) : '')
+        + ' ｜ 生成时间：' + escapeHtml(genText) + '</div>'
+        + '<div class="briefing-meta">' + escapeHtml(DATA_WATERMARK) + '</div></div>';
+      briefing.items.forEach((it, idx) => {
+        html += '<section class="briefing-section"><h2>' + (idx + 1) + '. ' + escapeHtml(it.label) + '</h2>'
+          + '<div class="briefing-q">问：' + escapeHtml(it.question) + '（耗时 ' + it.elapsed.toFixed(1) + 's）</div>';
+        if (it.error) {
+          html += '<div class="error-box">⚠️ ' + escapeHtml(it.error) + '</div>';
+        } else if (Array.isArray(it.result)) {
+          html += renderTable(it.result);
+        } else if (it.answer) {
+          html += '<div class="answer-box">' + escapeHtml(it.answer) + '</div>';
+        } else {
+          html += '<div class="empty-result">（无返回内容）</div>';
+        }
+        html += '</section>';
+      });
+      briefingBody.innerHTML = html;
+    }
+
+    async function startBriefing() {
+      if (briefingRunning || sending || !currentUser) return;
+      const templateRole = briefingRoleKey();
+      const template = BRIEFING_TEMPLATES[templateRole] || BRIEFING_TEMPLATES.boss;
+
+      briefingRunning = true;
+      briefingBtn.disabled = true;
+      briefingBtn.textContent = '简报生成中…';
+      sendBtn.disabled = true;
+      inputEl.disabled = true;
+      sidebarBody.querySelectorAll('.example-item').forEach((b) => { b.disabled = true; });
+      briefingPrintBtn.hidden = true;
+      briefingMdBtn.hidden = true;
+      briefingModal.hidden = false;
+      briefingBody.innerHTML =
+        '<div class="briefing-progress"><div class="bp-title">正在按「'
+        + escapeHtml(roleLabelOf(templateRole)) + '」模板生成 ' + template.length
+        + ' 项周会简报…</div><div id="bp-list"></div></div>';
+      const bpList = document.getElementById('bp-list');
+
+      const results = [];
+      try {
+        for (let i = 0; i < template.length; i++) {
+          const item = template[i];
+          const row = document.createElement('div');
+          row.className = 'bp-item running';
+          row.textContent = '⏳ ' + (i + 1) + '/' + template.length + ' ' + item.label + '：' + item.question;
+          bpList.appendChild(row);
+
+          const t0 = performance.now();
+          const collected = {
+            label: item.label,
+            question: item.question,
+            answer: null,
+            result: null,
+            sql: null,
+            error: null,
+            elapsed: 0,
+          };
+          try {
+            await streamQuery(item.question, (msg) => {
+              if (msg.type === 'answer') collected.answer = msg.message;
+              else if (msg.type === 'result') collected.result = msg.result;
+              else if (msg.type === 'sql_final') collected.sql = msg.sql || collected.sql;
+              else if (msg.type === 'sql') collected.sql = msg.sql || collected.sql;
+              else if (msg.type === 'error') collected.error = msg.message;
+            });
+          } catch (err) {
+            collected.error = err.message || String(err);
+          }
+          collected.elapsed = (performance.now() - t0) / 1000;
+          results.push(collected);
+          const ok = !collected.error;
+          row.className = 'bp-item ' + (ok ? 'done' : 'err');
+          row.textContent = (ok ? '✓ ' : '✗ ') + (i + 1) + '/' + template.length + ' '
+            + item.label + '：' + (ok ? '完成' : collected.error) + '（' + collected.elapsed.toFixed(1) + 's）';
+        }
+
+        lastBriefing = {
+          templateRole: templateRole,
+          generatedAt: new Date(),
+          items: results,
+        };
+        renderBriefing(lastBriefing);
+        briefingPrintBtn.hidden = false;
+        briefingMdBtn.hidden = false;
+      } finally {
+        briefingRunning = false;
+        setSending(false);
+        briefingBtn.textContent = '📋 生成周会简报';
+        loadHistory();
+      }
+    }
+
+    briefingPrintBtn.addEventListener('click', () => window.print());
+    briefingMdBtn.addEventListener('click', () => {
+      if (!lastBriefing) return;
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate())
+        + '-' + pad(now.getHours()) + pad(now.getMinutes());
+      const blob = new Blob([briefingMarkdown(lastBriefing)], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = '周会简报-' + stamp + '.md';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+    briefingCloseBtn.addEventListener('click', () => { briefingModal.hidden = true; });
+    briefingBtn.addEventListener('click', startBriefing);
+
+    async function loadBadCases() {
+      const body = document.getElementById('badcases-body');
+      const hint = document.getElementById('badcases-hint');
+      const res = await fetch('/api/admin/bad-cases?limit=200');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        hint.textContent = '加载失败：' + ((data && data.detail) || res.status);
+        return;
+      }
+      body.innerHTML = '';
+      if (!data.bad_cases.length) {
+        body.innerHTML = '<tr><td colspan="6" class="muted">还没有「不对」反馈</td></tr>';
+        hint.textContent = '共 0 条';
+        return;
+      }
+      data.bad_cases.forEach((r) => {
+        const tr = document.createElement('tr');
+        [r.id, r.user_id, r.question, r.feedback_reason || '', r.status, fmtTime(r.feedback_at)].forEach((v, colIdx) => {
+          const td = document.createElement('td');
+          td.textContent = v == null ? '' : String(v);
+          if (colIdx === 2 || colIdx === 3) td.style.whiteSpace = 'normal';
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+      hint.textContent = '共 ' + data.bad_cases.length + ' 条';
+    }
+
+    async function exportBadCases() {
+      const hint = document.getElementById('badcases-hint');
+      hint.textContent = '导出中…';
+      const res = await fetch('/api/admin/bad-cases/export', { method: 'POST' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        hint.textContent = '导出失败：' + ((data && data.detail) || res.status);
+        return;
+      }
+      hint.textContent = 'Bad Case ' + data.total_bad_cases + ' 条：新增 ' + data.appended
+        + ' 条，已存在跳过 ' + data.skipped + ' 条 → ' + data.path;
+    }
+
+    document.getElementById('load-badcases-btn').addEventListener('click', loadBadCases);
+    document.getElementById('export-badcases-btn').addEventListener('click', exportBadCases);
 
     async function loadIdentity() {
       let response;
@@ -796,9 +1733,25 @@
         tabEntry.hidden = false;
         tabsEl.hidden = false;
       }
+      if (currentUser.role === 'admin') {
+        document.getElementById('admin-badcase-card').hidden = false;
+      }
 
       addWelcomeMessage(currentUser);
+      renderExamples(currentUser);
+      loadHistory();
     }
+
+    sidebarToggle.addEventListener('click', () => setSidebarCollapsed(true));
+    sidebarReopenBtn.addEventListener('click', () => setSidebarCollapsed(false));
+    sidebarBackdrop.addEventListener('click', () => setSidebarCollapsed(true));
+    window.addEventListener('resize', () => {
+      if (isNarrowScreen() && !sidebarCollapsed) {
+        setSidebarCollapsed(true);
+      } else {
+        applySidebarState();
+      }
+    });
 
     logoutBtn.addEventListener('click', async () => {
       logoutBtn.disabled = true;
@@ -1216,6 +2169,8 @@
       a.click();
       URL.revokeObjectURL(a.href);
     });
+
+    loadIdentity();
   </script>
 </body>
 </html>

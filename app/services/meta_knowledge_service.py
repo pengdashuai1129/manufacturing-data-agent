@@ -256,7 +256,18 @@ class MetaKnowledgeService:
         payloads = [point["payload"] for point in points]
         await self.metric_qdrant_repository.upsert(ids, embeddings, payloads)
 
-    async def build(self, config_path: Path):
+    async def reset(self):
+        # 先清空 meta MySQL / Qdrant / ES，再从头重建
+        await self.meta_mysql_repository.clear_all()
+        await self.column_qdrant_repository.drop_collection()
+        await self.metric_qdrant_repository.drop_collection()
+        await self.value_es_repository.delete_index()
+        logger.info("已清空元数据知识库：meta MySQL / Qdrant / ES")
+
+    async def build(self, config_path: Path, reset: bool = False):
+        if reset:
+            await self.reset()
+
         context = OmegaConf.load(config_path)
 
         schema = OmegaConf.structured(MetaConfig)

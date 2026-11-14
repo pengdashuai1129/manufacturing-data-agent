@@ -10,7 +10,8 @@ tables:
       回答"为什么接不到订单"这个问题 —— 报价状态为「落标」的行，
       其未成交原因字段就是答案本身。
       报价状态为「中标」的行会回填合同号（order_id），是报价转合同的钩子。
-      注意：金额按原币种记录（币种字段），跨币种不能直接求和。
+      注意：金额按原币种记录（币种字段），跨币种不能直接求和；
+      凡涉及报价金额的查询，必须按 currency 分币种分组输出。
     columns:
       - name: quotation_id
         role: primary_key
@@ -44,7 +45,7 @@ tables:
 
       - name: currency
         role: dimension
-        description: 报价币种，如 USD（美元）、CNY（人民币）。跨币种金额不能直接相加。
+        description: 报价币种，如 USD（美元）、CNY（人民币）。跨币种金额不能直接相加；任何报价金额查询都必须带出该字段并按它分组。
         alias: [币种, 货币, 结算币种]
         sync: true
 
@@ -172,11 +173,12 @@ tables:
       合同头事实表，一行一份销售合同（合同级，不是产品级）。
       记录接单结果（订单日期、合同性质、币种）和交付表现（承诺交期、实际发货、
       延期天数、是否准时）。回答"合同数""合同交付及时率""平均延期天数"这类问题
-      都用这张表，**不要**用明细表去数合同，更不能 COUNT(DISTINCT)。
+      都用这张表数合同。**当 SQL 同时 JOIN 了明细表**（例如为了取合同金额、合同数量）时，
+      一份合同会被展开成多行，此时「合同数」必须写成 COUNT(DISTINCT fact_order.order_id)。
     columns:
       - name: order_id
         role: primary_key
-        description: 销售合同号，主键。规则 <业务员姓名首字母>-<序号>，如 ABC-1000001。
+        description: 销售合同号，主键。规则 <业务员姓名首字母>-<序号>，如 ABC-1200001。
         alias: [合同号, 销售合同号, 订单号, 合同编号]
         sync: false
 
@@ -201,7 +203,7 @@ tables:
       - name: ship_date_id
         role: foreign_key
         description: 承诺交期，外键，关联 dim_date 表，对应单据上的"生产评审交期"。计算合同延期的基准。
-        alias: [承诺交期, 发货日期, 约定交期, 生产评审交期]
+        alias: [承诺交期, 约定交期, 生产评审交期]
         sync: false
 
       - name: actual_ship_date_id
@@ -212,7 +214,7 @@ tables:
 
       - name: currency
         role: dimension
-        description: 合同币种，如 USD（美元）、CNY（人民币）。内销为 CNY，出口为 USD。跨币种金额不能直接相加。
+        description: 合同币种，如 USD（美元）、CNY（人民币）。内销为 CNY，出口为 USD。跨币种金额不能直接相加；任何合同金额查询都必须带出该字段并按它分组。
         alias: [币种, 货币, 结算币种]
         sync: true
 
@@ -224,7 +226,7 @@ tables:
 
       - name: order_status
         role: dimension
-        description: 合同状态，取值「生产中」「已完工」「已发货」「已取消」。
+        description: 合同状态，取值「生产中」「已完工」「已发货」。
         alias: [合同状态, 订单状态]
         sync: true
 
@@ -253,7 +255,8 @@ tables:
       合同明细事实表，一行是合同下的一个产品。
       一份合同可以有多行产品（一份合同常常就是主产品散热器 + 配件支承两行）。
       ⚠️ 数"合同数"要用 fact_order（头表），不能用这张表 —— 用这张表会把多行合同数多。
-      这张表的金额按合同头的币种计价，所以**不能单独跨币种求和**。
+      这张表的金额按合同头的币种计价，所以**不能单独跨币种求和** ——
+      查合同金额时必须 JOIN fact_order 并按 fact_order.currency 分币种分组输出。
     columns:
       - name: item_id
         role: primary_key
@@ -557,6 +560,12 @@ tables:
         alias: [员工姓名, 姓名, 业务员姓名, 人员姓名]
         sync: true
 
+      - name: alias
+        role: dimension
+        description: 员工别名 / 昵称，逗号分隔，如「老A,A姐,晓晓」「小B,B姐,悦悦」。用户用「老A」「小B」「C哥」等口语称呼业务员时，用它映射到对应员工。
+        alias: [员工别名, 别名, 昵称, 花名, 小名, 外号, 俗称]
+        sync: true
+
       - name: department
         role: dimension
         description: 所属部门，如 业务部、运营部-销售内勤科、技术部、采购部、生产部、财务部。
@@ -630,6 +639,713 @@ tables:
         sync: false
 
 
+  # ==========================================================================
+  # 扩表（v2）：采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利
+  # 新增表数据覆盖 2026 年上半年（2026-01-01 ~ 2026-06-30），结构按制造业常见做法设计，数据为模拟生成。
+  # ==========================================================================
+
+  - name: dim_supplier
+    role: dim
+    description: >
+      供应商维度表，共 10 家供应商（名称为虚构）。记录供应商主营业务类别
+      （管材 / 电器件 / 五金件 / 表面处理材料 / 包装材料）、所在地、供应商等级 A/B/C、
+      账期天数、结算币种（CNY / USD）与合作状态。与 fact_purchase_order 关联，
+      用于采购到货及时率、供应商延期排名等分析。
+    columns:
+      - name: supplier_id
+        role: primary_key
+        description: 供应商ID，主键。
+        alias: [供应商ID, 供应商编号, 供应商代码]
+        sync: false
+
+      - name: supplier_name
+        role: dimension
+        description: 供应商名称（虚构，非真实企业）。
+        alias: [供应商名称, 供应商, 供应商名字]
+        sync: true
+
+      - name: material_category
+        role: dimension
+        description: 主营物料类别，取值：管材 / 电器件 / 五金件 / 表面处理材料 / 包装材料。
+        alias: [供应商类别, 主营类别, 供应物料类别]
+        sync: true
+
+      - name: region
+        role: dimension
+        description: 供应商所在地，如 广东佛山、江苏无锡、新加坡。
+        alias: [供应商所在地, 供应商地区, 所在地]
+        sync: true
+
+      - name: supplier_level
+        role: dimension
+        description: 供应商等级，取值 A / B / C。
+        alias: [供应商等级, 供应商级别]
+        sync: true
+
+      - name: payment_term_days
+        role: measure
+        description: 账期（天），如 30、45、60。
+        alias: [账期, 账期天数, 付款天数]
+        sync: false
+
+      - name: currency
+        role: dimension
+        description: 与供应商的结算币种，取值 CNY / USD（外币供应商结算用 USD）。
+        alias: [供应商结算币种, 结算币种]
+        sync: true
+
+      - name: cooperation_status
+        role: dimension
+        description: 合作状态，取值「合作中」「暂停合作」。
+        alias: [合作状态, 供应商状态]
+        sync: true
+
+  - name: dim_material
+    role: dim
+    description: >
+      物料维度表，共 26 种生产用物料（M 开头编码）：原材料（不锈钢/碳钢管材）、
+      外购件（五金件、电热棒/温控器/电热绳/电源线等电器件）、辅料（抛光蜡/抛光轮/拉丝耗材/喷塑粉末）、
+      包装材料（纸箱/护角/缠绕膜/木托盘/说明书）。记录物料类型、规格、单位、
+      标准成本（CNY）、安全库存、采购提前期（天）、主供应商与存放仓库。
+      ⚠️ 这是生产物料档案，与 dim_product 的产品品号（R/E/RP 开头）不是同一套编码；
+      问答里的「物料」指本表，「产品/品号」指 dim_product。
+    columns:
+      - name: material_id
+        role: primary_key
+        description: 物料ID，主键，M 开头。
+        alias: [物料ID, 物料编号, 物料代码]
+        sync: false
+
+      - name: material_name
+        role: dimension
+        description: 物料名称，如 304不锈钢圆管、电加热棒 200W、五层瓦楞纸箱。
+        alias: [物料名称, 物料, 材料名称, 原材料名称]
+        sync: true
+
+      - name: material_type
+        role: dimension
+        description: 物料类型，取值：原材料 / 外购件 / 辅料 / 包装材料。
+        alias: [物料类型, 物料分类, 材料类别]
+        sync: true
+
+      - name: spec
+        role: dimension
+        description: 物料规格型号，如 Φ32×1.5、230V/16A。
+        alias: [物料规格, 规格型号]
+        sync: false
+
+      - name: unit
+        role: dimension
+        description: 计量单位，取值：支/套/件/包/根/kg/个/卷。
+        alias: [计量单位, 单位]
+        sync: true
+
+      - name: unit_cost
+        role: measure
+        description: 物料标准成本（CNY/单位），用于库存计价和成本核算（不是采购实际成交单价，采购单价可能有 ±4% 浮动）。
+        alias: [标准成本, 物料单价, 单位成本, 材料单价]
+        sync: false
+
+      - name: safety_stock
+        role: measure
+        description: 安全库存（数量，单位同 unit），按上半年月均需求设定。
+        alias: [安全库存, 安全库存量]
+        sync: false
+
+      - name: lead_time_days
+        role: measure
+        description: 采购提前期（天），即从下单到承诺到货的天数。
+        alias: [采购提前期, 提前期, 采购周期]
+        sync: false
+
+      - name: supplier_id
+        role: foreign_key
+        description: 主供应商ID，外键，关联 dim_supplier 表。
+        alias: [供应商ID, 主供应商ID]
+        sync: false
+
+      - name: warehouse_id
+        role: foreign_key
+        description: 存放仓库ID，外键，关联 dim_warehouse 表。
+        alias: [仓库ID, 存放仓库]
+        sync: false
+
+  - name: dim_warehouse
+    role: dim
+    description: >
+      仓库维度表，共 3 个仓库：WH01 原料仓（管材）、WH02 五金电器仓（五金件/电器件）、
+      WH03 辅料包装仓（辅料/包装材料）。与库存流水、库存余额关联，可按仓库汇总库存金额。
+    columns:
+      - name: warehouse_id
+        role: primary_key
+        description: 仓库ID，主键。
+        alias: [仓库ID, 仓库编号]
+        sync: false
+
+      - name: warehouse_name
+        role: dimension
+        description: 仓库名称，取值：原料仓 / 五金电器仓 / 辅料包装仓。
+        alias: [仓库名称, 仓库, 库房]
+        sync: true
+
+      - name: warehouse_type
+        role: dimension
+        description: 仓库类型，取值：原料仓 / 五金电器仓 / 辅料包装仓。
+        alias: [仓库类型, 库房类型]
+        sync: true
+
+      - name: location
+        role: dimension
+        description: 仓库所在位置（厂区描述）。
+        alias: [仓库位置, 存放位置]
+        sync: false
+
+  - name: fact_purchase_order
+    role: fact
+    description: >
+      采购订单事实表，数据覆盖 2026-01-01 ~ 2026-06-30。一行一张采购订单，
+      记录供应商、物料、采购数量、结算币种与金额、采购下单日期、承诺到货日期、
+      实际到货日期、到货是否准时、延期天数与原因、状态（已到货 / 在途）。
+      ⚠️ 金额按原币种（currency：CNY / USD）计价，跨币种不能直接相加，
+      采购金额查询必须按 currency 分币种分组输出。
+      ⚠️ 「在途」采购单（po_status='在途'）尚未到货：actual_arrival_date_id / delay_days /
+      is_on_time 为空，计算「采购到货及时率」「平均延期天数」时分母只算已到货采购单，不能把在途算进去。
+      按期间统计「采购金额」用 order_date_id（按下单日期）；「采购到货」类可用 actual_arrival_date_id。
+    columns:
+      - name: po_id
+        role: primary_key
+        description: 采购订单号，主键，规则 PO-<YYYYMMDD>-<四位序号>。
+        alias: [采购订单号, 采购单号, 采购单编号]
+        sync: false
+
+      - name: supplier_id
+        role: foreign_key
+        description: 供应商ID，外键，关联 dim_supplier 表。
+        alias: [供应商ID, 供应商编号]
+        sync: false
+
+      - name: material_id
+        role: foreign_key
+        description: 物料ID，外键，关联 dim_material 表。
+        alias: [物料ID, 物料编号]
+        sync: false
+
+      - name: order_date_id
+        role: foreign_key
+        description: 采购下单日期，外键，关联 dim_date 表，格式 YYYYMMDD。
+        alias: [采购日期, 采购下单日期, 下单日期]
+        sync: false
+
+      - name: promised_date_id
+        role: foreign_key
+        description: 承诺到货日期，外键，关联 dim_date 表。
+        alias: [承诺到货日期, 采购承诺交期, 应到货日期]
+        sync: false
+
+      - name: actual_arrival_date_id
+        role: foreign_key
+        description: 实际到货日期，外键，关联 dim_date 表。在途采购单此列为空。
+        alias: [实际到货日期, 到货日期, 入库日期]
+        sync: false
+
+      - name: quantity
+        role: measure
+        description: 采购数量（单位同物料的 unit）。
+        alias: [采购数量, 采购量]
+        sync: false
+
+      - name: currency
+        role: dimension
+        description: 采购结算币种，取值 CNY / USD（与供应商结算币种一致）。跨币种金额不能直接相加，必须按币种分组。
+        alias: [采购币种, 币种]
+        sync: true
+
+      - name: amount
+        role: measure
+        description: 采购金额，按 currency 计价（含 ±4% 的采购单价浮动）。跨币种不能直接相加。
+        alias: [采购金额, 采购额, 采购总额, 采购订单金额]
+        sync: false
+
+      - name: delay_days
+        role: measure
+        description: 到货延期天数 = 实际到货日期 - 承诺到货日期，正数表示延期；在途采购单为空。AVG 自动跳过空值。
+        alias: [采购延期天数, 到货延期天数, 采购拖期天数]
+        sync: false
+
+      - name: is_on_time
+        role: dimension
+        description: 采购到货是否准时，取值「准时」「延期」（delay_days ≤ 0 为准时）；在途为空。
+        alias: [到货是否准时, 采购准时情况]
+        sync: true
+
+      - name: po_status
+        role: dimension
+        description: 采购单状态，取值「已到货」「在途」。
+        alias: [采购单状态, 采购状态]
+        sync: true
+
+      - name: delay_reason
+        role: dimension
+        description: 采购延期原因，仅延期单有值，如「供应商排产」「物流延迟」「质量退换」「原料短缺」。
+        alias: [采购延期原因, 到货延期原因]
+        sync: true
+
+  - name: fact_inventory_flow
+    role: fact
+    description: >
+      库存出入库流水事实表，覆盖 2026-01-01 ~ 2026-06-30。一行一笔出入库流水：
+      flow_type='采购入库'（source_id = 采购订单号 po_id）或 flow_type='生产领料'
+      （source_id = 生产指令号 production_id）。quantity 为正数，amount 为 CNY 标准成本金额。
+      ⚠️ 计算净变动/库存数量时要区分方向：采购入库为 +，生产领料为 -；
+      期初 + Σ采购入库 - Σ生产领料 = 期末，与 fact_inventory_balance 月度快照一致。
+      出库成本（生产领料金额）是库存周转率的分子。
+    columns:
+      - name: flow_id
+        role: primary_key
+        description: 库存流水号，主键，规则 FL-<六位序号>。
+        alias: [库存流水号, 流水号]
+        sync: false
+
+      - name: material_id
+        role: foreign_key
+        description: 物料ID，外键，关联 dim_material 表。
+        alias: [物料ID, 物料编号]
+        sync: false
+
+      - name: warehouse_id
+        role: foreign_key
+        description: 仓库ID，外键，关联 dim_warehouse 表。
+        alias: [仓库ID, 仓库编号]
+        sync: false
+
+      - name: flow_date_id
+        role: foreign_key
+        description: 出入库日期，外键，关联 dim_date 表，格式 YYYYMMDD。
+        alias: [出入库日期, 库存流水日期, 领料日期, 入库日期]
+        sync: false
+
+      - name: flow_type
+        role: dimension
+        description: 流水类型，取值「采购入库」「生产领料」。采购入库对应采购到货，生产领料对应工单领用物料。
+        alias: [流水类型, 出入库类型, 库存变动类型]
+        sync: true
+
+      - name: quantity
+        role: measure
+        description: 出入库数量（正数，方向由 flow_type 决定，单位同物料 unit）。
+        alias: [出入库数量, 入库数量, 领料数量, 出库数量]
+        sync: false
+
+      - name: amount
+        role: measure
+        description: 出入库金额（CNY，按物料标准成本计价，正数）。生产领料的 amount 合计即统计期出库成本。
+        alias: [出入库金额, 出库金额, 出库成本, 入库金额, 库存流水金额]
+        sync: false
+
+      - name: source_id
+        role: dimension
+        description: 来源单号：采购入库为 po_id，生产领料为 production_id。
+        alias: [来源单号, 来源单据]
+        sync: false
+
+      - name: source_type
+        role: dimension
+        description: 来源单据类型，取值「采购单」「生产指令」。
+        alias: [来源类型, 来源单据类型]
+        sync: true
+
+  - name: fact_inventory_balance
+    role: fact
+    description: >
+      库存余额月度快照事实表，覆盖 2026-01-31 ~ 2026-06-30 每个月末，一行 = 一种物料在一个月末的库存快照
+      （共 26 种物料 × 6 个月 = 156 行）。begin_qty/begin_amount 月初库存数量/金额，
+      in_qty 本月采购入库数量，out_qty 本月生产领料数量，end_qty/end_amount 月末库存数量/金额，
+      safety_stock 安全库存，is_below_safety 是否低于安全库存（是/否）。
+      ⚠️ 「最新/当前/现在」库存取 snapshot_date_id 最大的快照（2026-06-30）；
+      按期间取库存金额用 end_amount（CNY，可跨物料直接汇总）。
+      「库存周转率」= 统计期生产领料出库金额 ÷ ((首月期初库存金额 + 末月期末库存金额) / 2)；
+      首月期初金额取 2026-01-31 快照的 begin_amount，末月期末取 2026-06-30 的 end_amount。
+    columns:
+      - name: balance_id
+        role: primary_key
+        description: 库存快照ID，主键，规则 IB-<物料ID>-<YYYYMM>。
+        alias: [库存快照ID, 快照ID]
+        sync: false
+
+      - name: material_id
+        role: foreign_key
+        description: 物料ID，外键，关联 dim_material 表。
+        alias: [物料ID, 物料编号]
+        sync: false
+
+      - name: warehouse_id
+        role: foreign_key
+        description: 仓库ID，外键，关联 dim_warehouse 表。
+        alias: [仓库ID, 仓库编号]
+        sync: false
+
+      - name: snapshot_date_id
+        role: foreign_key
+        description: 快照日期（每月最后一天：20260131 / 20260228 / 20260331 / 20260430 / 20260531 / 20260630），外键，关联 dim_date 表。
+        alias: [快照日期, 月末日期, 库存日期]
+        sync: false
+
+      - name: begin_qty
+        role: measure
+        description: 月初库存数量。
+        alias: [月初库存数量, 期初库存数量]
+        sync: false
+
+      - name: begin_amount
+        role: measure
+        description: 月初库存金额（CNY）。
+        alias: [月初库存金额, 期初库存金额]
+        sync: false
+
+      - name: in_qty
+        role: measure
+        description: 本月采购入库数量。
+        alias: [本月入库数量, 采购入库数量]
+        sync: false
+
+      - name: out_qty
+        role: measure
+        description: 本月生产领料数量。
+        alias: [本月领料数量, 生产领料数量, 出库数量]
+        sync: false
+
+      - name: end_qty
+        role: measure
+        description: 月末库存数量 = begin_qty + in_qty - out_qty，非负。
+        alias: [库存数量, 期末库存数量, 月末库存数量]
+        sync: false
+
+      - name: end_amount
+        role: measure
+        description: 月末库存金额（CNY）= end_qty × 物料标准成本，可跨物料直接汇总为库存金额。
+        alias: [库存金额, 期末库存金额, 库存价值, 存货金额]
+        sync: false
+
+      - name: safety_stock
+        role: measure
+        description: 安全库存数量（与 end_qty 同单位）。
+        alias: [安全库存, 安全库存量]
+        sync: false
+
+      - name: is_below_safety
+        role: dimension
+        description: 是否低于安全库存，取值「是」「否」（end_qty < safety_stock 为是）。
+        alias: [低于安全库存, 库存预警, 是否低于安全库存]
+        sync: true
+
+  - name: fact_production_material
+    role: fact
+    description: >
+      生产工单物料需求事实表，覆盖计划完工日期在 2026 上半年的 76 张生产指令所需物料。
+      一行 = 一张生产指令 × 一种物料：required_qty 计划需求量，issued_qty 已领用量，
+      shortage_qty 缺料数量 = required_qty - issued_qty（≥ 0），unit_cost 标准成本（CNY），
+      required_date_id 需求日期（生产开工日），kitting_status 行级齐套状态（齐套 / 缺料），
+      shortage_reason 缺料原因（仅缺料行有值）。
+      ⚠️ 「工单齐套率」按生产指令口径：一张生产指令只要有任意一行 shortage_qty > 0 即判为缺料工单；
+      齐套率 = 齐套工单数 ÷ 工单总数 × 100% = 100 × (COUNT(DISTINCT production_id) -
+      COUNT(DISTINCT CASE WHEN shortage_qty > 0 THEN production_id END)) / COUNT(DISTINCT production_id)，
+      按 required_date_id 关联 dim_date 过滤期间。不能按行数简单平均。
+      「缺料金额」= SUM(shortage_qty × unit_cost)（CNY）。
+    columns:
+      - name: req_id
+        role: primary_key
+        description: 物料需求行号，主键，规则 <production_id>-<material_id>。
+        alias: [物料需求行号, 需求行ID]
+        sync: false
+
+      - name: production_id
+        role: foreign_key
+        description: 生产指令号，外键，关联 fact_production 表。
+        alias: [生产指令号, 工单号, 生产工单号]
+        sync: false
+
+      - name: order_id
+        role: foreign_key
+        description: 合同号，外键，关联 fact_order 表（与对应生产指令的合同一致）。
+        alias: [合同号, 订单号]
+        sync: false
+
+      - name: material_id
+        role: foreign_key
+        description: 物料ID，外键，关联 dim_material 表。
+        alias: [物料ID, 物料编号]
+        sync: false
+
+      - name: required_qty
+        role: measure
+        description: 计划需求量（单位同物料 unit）。
+        alias: [计划需求量, 物料需求量, 需求数量]
+        sync: false
+
+      - name: issued_qty
+        role: measure
+        description: 已领用量（单位同物料 unit）。
+        alias: [已领用量, 领料数量, 已发料数量]
+        sync: false
+
+      - name: shortage_qty
+        role: measure
+        description: 缺料数量 = required_qty - issued_qty，0 表示齐套；> 0 表示该物料缺料。
+        alias: [缺料数量, 缺料量, 缺口数量]
+        sync: false
+
+      - name: unit_cost
+        role: measure
+        description: 物料标准成本（CNY/单位），与 dim_material.unit_cost 一致，用于计算缺料金额。
+        alias: [标准成本, 物料单价]
+        sync: false
+
+      - name: required_date_id
+        role: foreign_key
+        description: 物料需求日期（生产开工日），外键，关联 dim_date 表，格式 YYYYMMDD。
+        alias: [需求日期, 开工日期, 领料日期]
+        sync: false
+
+      - name: kitting_status
+        role: dimension
+        description: 行级齐套状态，取值「齐套」「缺料」（shortage_qty > 0 即缺料）。工单级齐套判断见工单齐套率指标口径。
+        alias: [齐套状态, 齐套, 缺料状态]
+        sync: true
+
+      - name: shortage_reason
+        role: dimension
+        description: 缺料原因，仅缺料行有值，如「供应商延期」「采购未到货」「安全库存不足」「计划外插单」。
+        alias: [缺料原因, 缺料理由]
+        sync: true
+
+  - name: fact_receipt
+    role: fact
+    description: >
+      回款流水事实表，数据覆盖 2026-01-01 ~ 2026-06-30。一行一笔回款，
+      关联合同 fact_order、客户 dim_customer、日期 dim_date。
+      payment_stage 为款项阶段（预付款 / 发货款 / 尾款 / 质保金），payment_method 为回款方式（电汇 / 信用证）。
+      ⚠️ 金额按 currency 计价（与合同币种一致），跨币种不能直接相加，回款金额必须按 currency 分币种分组。
+      每份合同累计回款 ≤ 合同额。
+      「回款率」= 统计期间回款金额（按 receipt_date_id 期间，USD×7.2 折 CNY） ÷ 同期下单合同金额
+      （按 order_date_id 所在期间，USD×7.2 折 CNY）。
+    columns:
+      - name: receipt_id
+        role: primary_key
+        description: 回款流水号，主键，规则 RC-<合同号>-<两位序号>。
+        alias: [回款流水号, 收款流水号, 回款单号]
+        sync: false
+
+      - name: order_id
+        role: foreign_key
+        description: 合同号，外键，关联 fact_order 表。
+        alias: [合同号, 订单号]
+        sync: false
+
+      - name: customer_id
+        role: foreign_key
+        description: 客户ID，外键，关联 dim_customer 表（与合同客户一致）。
+        alias: [客户ID, 客户编号]
+        sync: false
+
+      - name: receipt_date_id
+        role: foreign_key
+        description: 回款日期（到账日期），外键，关联 dim_date 表，格式 YYYYMMDD。
+        alias: [回款日期, 收款日期, 到账日期, 回款时间]
+        sync: false
+
+      - name: currency
+        role: dimension
+        description: 回款币种，取值 USD / CNY（与合同币种一致）。跨币种金额不能直接相加。
+        alias: [回款币种, 币种]
+        sync: true
+
+      - name: amount
+        role: measure
+        description: 回款金额，按 currency 计价。
+        alias: [回款金额, 收款金额, 已回款金额, 到账金额]
+        sync: false
+
+      - name: payment_stage
+        role: dimension
+        description: 款项阶段，取值「预付款」「发货款」「尾款」「质保金」。
+        alias: [款项阶段, 回款阶段, 款项类型]
+        sync: true
+
+      - name: payment_method
+        role: dimension
+        description: 回款方式，取值「电汇」「信用证」。
+        alias: [回款方式, 收款方式, 支付方式]
+        sync: true
+
+  - name: fact_receivable
+    role: fact
+    description: >
+      应收账款快照事实表，快照日固定为 2026-06-30（snapshot_date_id = 20260630），
+      仅包含截至 6-30 已实际发货的 2026 上半年合同，一行 = 一份合同（共 66 条）。
+      invoice_amount 开票金额（= 合同金额），received_amount 截至快照日累计已回款金额，
+      outstanding_amount 应收余额 = invoice_amount - received_amount（> 0），
+      due_date_id 应收到期日（实际发货日 + 客户账期），overdue_days 逾期天数 = 快照日 - 到期日（未到期为 0），
+      aging_bucket 账龄区间（未到期 / 逾期30天内 / 逾期31-60天 / 逾期60天以上）。
+      ⚠️ 金额按 currency 分币种，跨币种不能直接相加；查询应收余额、逾期应收、账龄分布时
+      使用最新快照（snapshot_date_id = 20260630），不要按 receipt_date 等其他日期过滤。
+    columns:
+      - name: ar_id
+        role: primary_key
+        description: 应收记录ID，主键，规则 AR-<合同号>。
+        alias: [应收记录ID, 应收ID]
+        sync: false
+
+      - name: order_id
+        role: foreign_key
+        description: 合同号，外键，关联 fact_order 表。
+        alias: [合同号, 订单号]
+        sync: false
+
+      - name: customer_id
+        role: foreign_key
+        description: 客户ID，外键，关联 dim_customer 表。
+        alias: [客户ID, 客户编号]
+        sync: false
+
+      - name: snapshot_date_id
+        role: foreign_key
+        description: 应收快照日期，固定为 20260630（2026-06-30），外键，关联 dim_date 表。
+        alias: [快照日期, 应收日期, 账龄截止日]
+        sync: false
+
+      - name: currency
+        role: dimension
+        description: 应收币种，取值 USD / CNY（与合同币种一致）。跨币种不能直接相加。
+        alias: [应收币种, 币种]
+        sync: true
+
+      - name: invoice_amount
+        role: measure
+        description: 已发货开票金额（= 合同金额，按 currency 计价）。
+        alias: [开票金额, 应收开票额, 发票金额]
+        sync: false
+
+      - name: received_amount
+        role: measure
+        description: 截至快照日该合同累计已回款金额（与 fact_receipt 累计一致）。
+        alias: [已回款金额, 累计回款金额, 已收金额]
+        sync: false
+
+      - name: outstanding_amount
+        role: measure
+        description: 应收余额 = 开票金额 - 已回款金额，按 currency 计价，恒大于 0。
+        alias: [应收余额, 应收账款, 应收金额, 未收金额, 欠款金额]
+        sync: false
+
+      - name: due_date_id
+        role: foreign_key
+        description: 应收到期日（实际发货日 + 客户账期），外键，关联 dim_date 表。
+        alias: [到期日, 应收到期日, 应收到期日期]
+        sync: false
+
+      - name: overdue_days
+        role: measure
+        description: 逾期天数 = 快照日 2026-06-30 - 到期日（未到期为 0）。
+        alias: [逾期天数, 超期天数]
+        sync: false
+
+      - name: aging_bucket
+        role: dimension
+        description: 账龄区间，取值「未到期」「逾期30天内」「逾期31-60天」「逾期60天以上」。
+        alias: [账龄, 账龄区间, 应收账龄, 逾期区间]
+        sync: true
+
+  - name: fact_order_cost
+    role: fact
+    description: >
+      订单成本毛利事实表，覆盖 2026 上半年下单的 104 份合同共 147 行明细（一行 = 一条明细行）。
+      currency 为合同币种；revenue_amount 为原币收入（= fact_order_item.amount），
+      revenue_cny 为折人民币收入（USD×7.2，CNY 不变）；material_cost 材料成本、
+      labor_cost 人工成本、overhead_cost 制造费用、total_cost 销售成本（= 三者之和），
+      以上成本列均为 CNY；gross_profit 毛利（CNY）= revenue_cny - total_cost；
+      gross_margin 行级毛利率（比例值，0~1）= gross_profit / revenue_cny。
+      ⚠️ 汇总毛利率必须用 SUM(gross_profit) / SUM(revenue_cny)，不能对行级 gross_margin 直接 AVG；
+      输出百分数用 ROUND(100 * SUM(gross_profit) / SUM(revenue_cny), 2)。
+      ⚠️ revenue_cny / total_cost / gross_profit 已经统一折算为 CNY，可直接汇总；按原币展示收入时用 revenue_amount + currency。
+    columns:
+      - name: cost_id
+        role: primary_key
+        description: 成本记录ID，主键，规则 CT-<明细行号>。
+        alias: [成本记录ID, 成本ID]
+        sync: false
+
+      - name: item_id
+        role: foreign_key
+        description: 明细行号，外键，关联 fact_order_item 表（一对一）。
+        alias: [明细行号, 合同明细行号]
+        sync: false
+
+      - name: order_id
+        role: foreign_key
+        description: 合同号，外键，关联 fact_order 表。
+        alias: [合同号, 订单号]
+        sync: false
+
+      - name: product_id
+        role: foreign_key
+        description: 品号，外键，关联 dim_product 表。
+        alias: [品号, 产品ID]
+        sync: false
+
+      - name: currency
+        role: dimension
+        description: 合同币种，取值 USD / CNY。
+        alias: [合同币种, 币种]
+        sync: true
+
+      - name: revenue_amount
+        role: measure
+        description: 收入原币金额（= fact_order_item.amount，按 currency 计价）。
+        alias: [原币收入, 收入原币金额, 合同明细金额]
+        sync: false
+
+      - name: revenue_cny
+        role: measure
+        description: 收入折人民币金额（USD×7.2，CNY 不变），CNY 口径可直接汇总。
+        alias: [收入, 销售收入, 折人民币收入, 营业收入, 营收]
+        sync: false
+
+      - name: material_cost
+        role: measure
+        description: 材料成本（CNY）。
+        alias: [材料成本, 原材料成本]
+        sync: false
+
+      - name: labor_cost
+        role: measure
+        description: 人工成本（CNY）。
+        alias: [人工成本, 人工费用]
+        sync: false
+
+      - name: overhead_cost
+        role: measure
+        description: 制造费用（CNY）。
+        alias: [制造费用, 间接费用]
+        sync: false
+
+      - name: total_cost
+        role: measure
+        description: 销售成本合计（CNY）= material_cost + labor_cost + overhead_cost。可直接跨明细行汇总。
+        alias: [销售成本, 总成本, 营业成本, 成本合计]
+        sync: false
+
+      - name: gross_profit
+        role: measure
+        description: 毛利（CNY）= revenue_cny - total_cost，可直接汇总。
+        alias: [毛利, 毛利额, 毛利润, 利润]
+        sync: false
+
+      - name: gross_margin
+        role: measure
+        description: 行级毛利率（比例值）= gross_profit / revenue_cny。汇总时必须先分别 SUM(gross_profit) 和 SUM(revenue_cny) 再相除，不能 AVG。
+        alias: [毛利率, 利润率, 毛利比例]
+        sync: false
+
 metrics:
 
 
@@ -638,9 +1354,12 @@ metrics:
       所有报价单的报价金额合计，反映业务员往外报了多少量。
       计算公式: SUM(fact_quotation.quote_amount)
       ⚠️ 这是**报价**不是成交额，和「合同金额」是两个不同的指标，不能混。
-      另外金额按原币种记录，跨币种直接 SUM 没有意义，要按币种分组。
+      ⚠️ 金额按原币种记录（fact_quotation.currency），跨币种直接 SUM 没有意义。
+      返回报价金额时必须按 currency 分币种分组输出（SELECT 带出币种、GROUP BY 币种），
+      即使问题没有提到币种也不能省略；任何排名 / 最高都必须分币种分别比较，严禁把 CNY 与 USD 相加。
     relevant_columns:
       - fact_quotation.quote_amount
+      - fact_quotation.currency
     alias: [报价总额, 报价额, 报价合计]
 
   - name: 中标率
@@ -676,9 +1395,12 @@ metrics:
       所有合同明细金额的合计，即销售额 / 订单金额 / 营收。
       计算公式: SUM(fact_order_item.amount)
       ⚠️ 金额挂在**明细表**上（合同头没有金额字段），而且按合同头的币种计价，
-      所以跨币种直接 SUM 没有意义，要按币种分组。
+      所以跨币种直接 SUM 没有意义。返回合同金额时必须 JOIN fact_order 并按
+      fact_order.currency 分币种分组输出（SELECT 带出币种、GROUP BY 币种），
+      即使问题没有提到币种也不能省略；任何排名 / 最高都必须分币种分别比较，严禁把 CNY 与 USD 相加。
     relevant_columns:
       - fact_order_item.amount
+      - fact_order.currency
     alias: [销售额, 销售总额, 营收, 订单金额, 合同总额, 成交金额, 接单金额]
 
   - name: 合同数
@@ -746,6 +1468,8 @@ metrics:
       计算公式: SUM(fact_production.output_quantity)
       ⚠️ 这是**产品级**口径，一个产品只算一次。
       不要用工序明细表的加工数量来算产量 —— 那会把同一批货按工序重复计 5 次。
+      按年份统计「已完工」产量时用实际完工日期 fact_production.actual_done_date_id 过滤
+      （关联 dim_date 取 year，或 BETWEEN YYYY0101 AND YYYY1231）。
     relevant_columns:
       - fact_production.output_quantity
     alias: [总产量, 实际产量, 产出量, 生产数量]
@@ -753,9 +1477,13 @@ metrics:
   - name: 产能达成率
     description: >
       实际产量占计划数量的比例，衡量生产计划的完成情况。
-      计算公式: SUM(fact_production.output_quantity) / SUM(fact_production.plan_quantity)
+      计算公式: ROUND(100 * SUM(fact_production.output_quantity) / NULLIF(SUM(fact_production.plan_quantity), 0), 2)，
+      结果以百分数表示。
       ⚠️ SQL 里必须**同时**出现 output_quantity 和 plan_quantity 两列，
       只查产量是算不出达成率的。
+      ⚠️ 「完工」按实际完工日期 fact_production.actual_done_date_id 过滤到指定年份
+      （JOIN dim_date 取 year，或 BETWEEN YYYY0101 AND YYYY1231），
+      不要用计划完工日期 plan_done_date_id。
     relevant_columns:
       - fact_production.output_quantity
       - fact_production.plan_quantity
@@ -766,9 +1494,10 @@ metrics:
       各车间的工序加工数量合计，反映车间的加工负荷。
       计算公式: SUM(fact_production_process.process_output)
       ⚠️ 两个坑：
-      ① 必须**按车间分组**看，跨车间求和无意义（每个车间的量是各自的）。
+      ① 必须**按车间分组**看（JOIN dim_workshop），跨车间求和无意义（每个车间的量是各自的）。
       ② 不能和「产量」相加，也不能拿它和产量互相印证 ——
          同一批货会经过 5 道工序，这张表里被重复算了 5 次。
+      按年份统计时用工序完工日期 fact_production_process.process_done_date_id 关联 dim_date 过滤。
     relevant_columns:
       - fact_production_process.process_output
     alias: [加工量, 工序加工量, 车间产出, 车间加工数量]
@@ -794,3 +1523,234 @@ metrics:
       - fact_production_process.defect_quantity
       - fact_production_process.process_output
     alias: [次品率, 不合格率, 废品率, 缺陷率]
+
+  # ========================== 扩表（v2）新增指标 ==========================
+
+  - name: 回款金额
+    description: >
+      统计期内实际收到的回款合计（按回款日期 fact_receipt.receipt_date_id 归属期间）。
+      计算公式: SUM(fact_receipt.amount)
+      ⚠️ 金额按 currency 分币种计价（USD / CNY），必须按 currency 分币种分组输出，严禁跨币种相加；
+      任何排名/最高都必须分币种分别比较。
+    relevant_columns:
+      - fact_receipt.amount
+      - fact_receipt.currency
+      - fact_receipt.receipt_date_id
+    alias: [收款金额, 回款额, 回款总额, 收款总额, 已回款金额, 到账金额]
+
+  - name: 回款率
+    description: >
+      统计期内回款金额占同期合同金额的比例（合同回款率）。
+      计算公式: ROUND(100 * 回款金额_CNY / NULLIF(合同金额_CNY, 0), 2)
+        分子 = SUM(CASE WHEN r.currency='USD' THEN r.amount*7.2 ELSE r.amount END)，
+              按回款日期 r.receipt_date_id 归属统计期；
+        分母 = SUM(CASE WHEN o.currency='USD' THEN oi.amount*7.2 ELSE oi.amount END)，
+              按合同下单日期 o.order_date_id 归属统计期（JOIN fact_order_item 与 fact_order）。
+      ⚠️ 汇率固定 7.2（1 USD = 7.2 CNY），分子分母都折算为 CNY 后相除，输出百分数。
+      ⚠️ 回款数据只覆盖 2026 年上半年（receipt_date_id 在 20260101~20260630，仅对应 2026 上半年下单的合同）；
+      问「2026 年回款率」时分子取 2026 年回款、分母取 2026 年下单合同额，且必须说明回款表仅覆盖上半年。
+      按分组维度（客户/业务员/月份等）统计时，分子按回款日期期间、分母按同期间合同下单日期，
+      通常先分别在子查询里按分组键汇总再 JOIN。
+    relevant_columns:
+      - fact_receipt.amount
+      - fact_receipt.currency
+      - fact_receipt.receipt_date_id
+      - fact_order_item.amount
+      - fact_order.order_date_id
+      - fact_order.currency
+    alias: [合同回款率, 收款率, 回款比例, 回款完成率]
+
+  - name: 应收账款余额
+    description: >
+      截至最新快照日（2026-06-30）尚未收回的应收账款余额合计。
+      计算公式: SUM(fact_receivable.outstanding_amount)
+      ⚠️ 只使用最新快照（snapshot_date_id = 20260630），每份已发货合同一行；
+      金额按 currency 分币种（USD / CNY），必须按 currency 分组，严禁跨币种相加。
+      可按客户、业务员（JOIN fact_order）、币种、账龄分组。
+    relevant_columns:
+      - fact_receivable.outstanding_amount
+      - fact_receivable.currency
+      - fact_receivable.snapshot_date_id
+      - fact_receivable.aging_bucket
+    alias: [应收余额, 应收金额, 应收账款, 未收金额, 欠款金额]
+
+  - name: 逾期应收金额
+    description: >
+      截至最新快照日（2026-06-30）已逾期未收回的应收账款余额。
+      计算公式: SUM(fact_receivable.outstanding_amount) WHERE snapshot_date_id = 20260630
+                AND aging_bucket <> '未到期'
+      ⚠️ 逾期口径 = aging_bucket 为「逾期30天内」「逾期31-60天」「逾期60天以上」之一，不含未到期；
+      金额按 currency 分币种，必须按 currency 分组，严禁跨币种相加。
+    relevant_columns:
+      - fact_receivable.outstanding_amount
+      - fact_receivable.aging_bucket
+      - fact_receivable.currency
+    alias: [逾期应收, 逾期金额, 应收逾期金额, 逾期应收账款]
+
+  - name: 应收账龄分布
+    description: >
+      截至最新快照日（2026-06-30）按账龄区间分组的应收账款余额分布。
+      计算公式: SELECT aging_bucket, currency, SUM(outstanding_amount)
+                FROM fact_receivable WHERE snapshot_date_id = 20260630
+                GROUP BY aging_bucket, currency
+      ⚠️ 账龄区间枚举：未到期 / 逾期30天内 / 逾期31-60天 / 逾期60天以上；
+      金额按 currency 分币种，group by 必须带 currency。
+    relevant_columns:
+      - fact_receivable.aging_bucket
+      - fact_receivable.outstanding_amount
+      - fact_receivable.currency
+      - fact_receivable.snapshot_date_id
+    alias: [账龄分布, 应收账龄, 账龄分析, 账龄结构]
+
+  - name: 库存金额
+    description: >
+      最新库存快照日（2026-06-30）的期末库存金额合计（CNY）。
+      计算公式: SUM(fact_inventory_balance.end_amount) WHERE snapshot_date_id = (
+                SELECT MAX(snapshot_date_id) FROM fact_inventory_balance)
+      ⚠️ 只取最新快照（2026-06-30），每行是一种物料的月末库存金额，均为 CNY 可直接汇总；
+      可按仓库（JOIN dim_warehouse）、物料、物料类型分组。
+      历史月末库存金额把 snapshot_date_id 换成对应月末日期即可。
+    relevant_columns:
+      - fact_inventory_balance.end_amount
+      - fact_inventory_balance.snapshot_date_id
+    alias: [期末库存, 库存总额, 库存价值, 存货金额, 库存余额]
+
+  - name: 库存周转率
+    description: >
+      统计期（2026 年上半年）库存周转次数 = 生产领料出库成本 ÷ 平均库存金额。
+      计算公式: SUM(flow.amount WHERE flow_type='生产领料' AND flow_date_id BETWEEN 20260101 AND 20260630)
+                / NULLIF((期初库存金额 + 期末库存金额) / 2, 0)
+        期初库存金额 = 2026-01-31 快照的 SUM(begin_amount)（即 2026-01-01 期初）
+        期末库存金额 = 2026-06-30 快照的 SUM(end_amount)
+      ⚠️ 分子取 fact_inventory_flow 中 flow_type='生产领料' 的 amount 合计（不要在分子里混入采购入库）；
+      分母是首月期初与末月期末库存金额的算术平均。结果为倍数（次/半年），不是百分数。
+    relevant_columns:
+      - fact_inventory_flow.amount
+      - fact_inventory_flow.flow_type
+      - fact_inventory_flow.flow_date_id
+      - fact_inventory_balance.begin_amount
+      - fact_inventory_balance.end_amount
+    alias: [存货周转率, 库存周转次数, 存货周转次数]
+
+  - name: 低于安全库存物料数
+    description: >
+      最新库存快照日（2026-06-30）库存数量低于安全库存的物料数量。
+      计算公式: COUNT(DISTINCT material_id) FROM fact_inventory_balance
+                WHERE snapshot_date_id = 20260630 AND is_below_safety = '是'
+      ⚠️ 按物料计数（每物料每月一行），也可以返回物料明细列表（物料名称、当前库存、安全库存、缺口）。
+    relevant_columns:
+      - fact_inventory_balance.is_below_safety
+      - fact_inventory_balance.material_id
+      - fact_inventory_balance.end_qty
+      - fact_inventory_balance.safety_stock
+    alias: [安全库存预警, 低于安全库存, 库存预警物料数, 缺货预警物料数]
+
+  - name: 工单齐套率
+    description: >
+      统计期内生产工单物料齐套的比例（工单口径，不是行口径）。
+      计算公式: ROUND(100 * (COUNT(DISTINCT production_id) -
+                COUNT(DISTINCT CASE WHEN shortage_qty > 0 THEN production_id END))
+                / NULLIF(COUNT(DISTINCT production_id), 0), 2)，结果以百分数表示。
+      ⚠️ 一张生产指令只要有任意一行 shortage_qty > 0 即判为缺料工单；不能按物料行数简单平均。
+      按期间统计时用 required_date_id 关联 dim_date 过滤（2026 上半年数据为 20260101~20260630）。
+    relevant_columns:
+      - fact_production_material.production_id
+      - fact_production_material.shortage_qty
+      - fact_production_material.kitting_status
+      - fact_production_material.required_date_id
+    alias: [齐套率, 物料齐套率, 工单齐套, 物料齐套比例]
+
+  - name: 缺料金额
+    description: >
+      统计期内工单物料缺料数量按标准成本计算的金额（CNY）。
+      计算公式: SUM(fact_production_material.shortage_qty * fact_production_material.unit_cost)
+      ⚠️ 用 shortage_qty × unit_cost，不是 required_qty × unit_cost；按 required_date_id 期间过滤。
+      可按物料、生产指令、合同（order_id）分组。
+    relevant_columns:
+      - fact_production_material.shortage_qty
+      - fact_production_material.unit_cost
+      - fact_production_material.required_date_id
+    alias: [缺料成本, 缺料损失金额, 物料缺口金额]
+
+  - name: 采购金额
+    description: >
+      统计期内采购订单金额合计（按采购下单日期 fact_purchase_order.order_date_id 归属期间）。
+      计算公式: SUM(fact_purchase_order.amount)
+      ⚠️ 金额按 currency 分币种（CNY / USD），必须按 currency 分币种分组输出，严禁跨币种相加；
+      按供应商、物料、月份等分组时同样带出币种。
+    relevant_columns:
+      - fact_purchase_order.amount
+      - fact_purchase_order.currency
+      - fact_purchase_order.order_date_id
+    alias: [采购额, 采购总额, 采购订单金额]
+
+  - name: 采购到货及时率
+    description: >
+      已到货采购订单中按时到货的比例。
+      计算公式: ROUND(100 * SUM(is_on_time = '准时') / COUNT(*), 2)
+                WHERE po_status = '已到货'
+      ⚠️ 分母只算已到货采购单（po_status='已到货'），在途采购单不计入分子分母；
+      按期间统计通常用实际到货日期 actual_arrival_date_id（或承诺到货日期 promised_date_id）。
+      可按供应商、物料类别分组排名。
+    relevant_columns:
+      - fact_purchase_order.is_on_time
+      - fact_purchase_order.po_status
+      - fact_purchase_order.actual_arrival_date_id
+      - fact_purchase_order.supplier_id
+    alias: [到货及时率, 采购及时率, 到货准时率, 供应商及时率, 准时到货率]
+
+  - name: 采购平均延期天数
+    description: >
+      已到货且发生延期的采购订单的平均延期天数。
+      计算公式: AVG(fact_purchase_order.delay_days)
+                WHERE po_status = '已到货' AND delay_days > 0
+      ⚠️ 用物理列 delay_days（= 实际到货 - 承诺到货），不要自己 DATEDIFF；
+      在途采购单 delay_days 为空；只对延期单（delay_days > 0）求平均，准时单（≤0）不进入平均。
+    relevant_columns:
+      - fact_purchase_order.delay_days
+      - fact_purchase_order.po_status
+    alias: [采购延期天数, 到货延期天数, 供应商平均延期天数]
+
+  - name: 采购在途金额
+    description: >
+      截至 2026-06-30 尚未到货（在途）的采购订单金额合计。
+      计算公式: SUM(fact_purchase_order.amount) WHERE po_status = '在途'
+      ⚠️ 金额按 currency 分币种（CNY / USD），必须按 currency 分组，严禁跨币种相加。
+    relevant_columns:
+      - fact_purchase_order.amount
+      - fact_purchase_order.po_status
+      - fact_purchase_order.currency
+    alias: [在途金额, 在途采购金额, 在途采购]
+
+  - name: 销售成本
+    description: >
+      2026 上半年已下单合同明细对应的销售成本合计（CNY，材料+人工+制造费用）。
+      计算公式: SUM(fact_order_cost.total_cost)
+      ⚠️ total_cost 已是 CNY，可直接汇总；按产品/客户/业务员等维度分组时 JOIN 对应维度表。
+    relevant_columns:
+      - fact_order_cost.total_cost
+    alias: [营业成本, 总成本, 成本合计, 销售总成本]
+
+  - name: 毛利
+    description: >
+      2026 上半年已下单合同明细对应的毛利合计（CNY）= 折人民币收入 - 销售成本。
+      计算公式: SUM(fact_order_cost.gross_profit)
+      ⚠️ 不要用原币收入 revenue_amount 减成本；gross_profit 已按 revenue_cny - total_cost 计算并统一为 CNY。
+    relevant_columns:
+      - fact_order_cost.gross_profit
+      - fact_order_cost.revenue_cny
+      - fact_order_cost.total_cost
+    alias: [毛利润, 毛利额, 利润额, 利润]
+
+  - name: 毛利率
+    description: >
+      毛利占折人民币收入的比例。
+      计算公式: ROUND(100 * SUM(fact_order_cost.gross_profit) / NULLIF(SUM(fact_order_cost.revenue_cny), 0), 2)，
+      结果以百分数表示。
+      ⚠️ 必须先分别 SUM(gross_profit) 与 SUM(revenue_cny) 再相除，不能对行级 gross_margin 直接 AVG；
+      按产品/客户/业务员分组时同样用 SUM 相除。
+    relevant_columns:
+      - fact_order_cost.gross_profit
+      - fact_order_cost.revenue_cny
+      - fact_order_cost.gross_margin
+    alias: [利润率, 毛利率水平, 毛利比例, 综合毛利率]

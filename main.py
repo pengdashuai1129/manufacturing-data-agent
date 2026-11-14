@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from app.api.dependencies import get_auth_service
 from app.api.lifespan import lifespan
 from app.api.routers.auth_router import auth_router
+from app.api.routers.feedback_router import feedback_router
 from app.api.routers.order_router import order_router
 from app.api.routers.query_router import query_router
 from app.core.context import generate_request_id, request_id_ctx_var
@@ -18,8 +19,11 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(query_router)
 app.include_router(order_router)
+app.include_router(feedback_router)
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+_NO_STORE_HEADERS = {"Cache-Control": "no-store", "Vary": "Cookie"}
 
 
 @app.get("/")
@@ -30,8 +34,8 @@ async def read_index(
 
     user = await auth_service.get_user_by_token(request.cookies.get(SESSION_COOKIE_NAME))
     if user is None:
-        return FileResponse(STATIC_DIR / "login.html")
-    return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(STATIC_DIR / "login.html", headers=_NO_STORE_HEADERS)
+    return FileResponse(STATIC_DIR / "index.html", headers=_NO_STORE_HEADERS)
 
 
 @app.middleware("http")
