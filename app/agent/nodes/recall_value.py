@@ -14,6 +14,10 @@ from app.prompt.prompt_loader import load_prompt
 
 async def recall_value(state: DataAgentState, runtime: Runtime[DataAgentContext]):
     writer = runtime.stream_writer
+    if state.get("enable_value_recall") is False:
+        writer("跳过字段取值 ES 召回（消融）")
+        return {"retrieved_value_infos": []}
+
     writer("召回字段取值")
 
     query = state["query"]

@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS query_log
     answer_type     VARCHAR(16)      COMMENT '直接回答类型：clarify/no_data',
     answer_text     TEXT             COMMENT '结论摘要 / 澄清或拒答原文 / 错误信息',
     result_json     JSON             COMMENT '查询结果快照(供历史重看)',
+    segments_json   JSON             COMMENT '复合问题分段作答快照',
+    caliber_json    JSON             COMMENT '答复口径说明快照(指标定义/币种/时间范围)',
     row_count       INT              COMMENT '返回行数',
     elapsed_ms      INT              COMMENT '总耗时(毫秒)',
     node_timings    JSON             COMMENT '各节点耗时(毫秒)',

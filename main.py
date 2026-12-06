@@ -11,6 +11,7 @@ from app.api.routers.auth_router import auth_router
 from app.api.routers.feedback_router import feedback_router
 from app.api.routers.order_router import order_router
 from app.api.routers.query_router import query_router
+from app.api.routers.tracking_router import tracking_router
 from app.core.context import generate_request_id, request_id_ctx_var
 from app.services.auth_service import SESSION_COOKIE_NAME, AuthService
 
@@ -19,6 +20,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(auth_router)
 app.include_router(query_router)
 app.include_router(order_router)
+app.include_router(tracking_router)
 app.include_router(feedback_router)
 
 STATIC_DIR = Path(__file__).parent / "static"

@@ -43,6 +43,38 @@ class DWMySQLRepository:
         result = await self.session.execute(text(sql))
         return [dict(row) for row in result.mappings().all()]
 
+    async def get_date_coverage(self) -> dict[str, dict]:
+        """各事实表关键日期列的真实 min / max（date_id，形如 20261008）。"""
+
+        specs = [
+            ("order_date", "fact_order", "order_date_id"),
+            ("quote_date", "fact_quotation", "quote_date_id"),
+            ("sample_date", "fact_sample", "sample_date_id"),
+            ("plan_done_date", "fact_production", "plan_done_date_id"),
+            ("actual_done_date", "fact_production", "actual_done_date_id"),
+            ("process_done_date", "fact_production_process", "process_done_date_id"),
+            ("purchase_order_date", "fact_purchase_order", "order_date_id"),
+            ("purchase_arrival_date", "fact_purchase_order", "actual_arrival_date_id"),
+            ("material_required_date", "fact_production_material", "required_date_id"),
+            ("inventory_flow_date", "fact_inventory_flow", "flow_date_id"),
+            ("inventory_snapshot_date", "fact_inventory_balance", "snapshot_date_id"),
+            ("receipt_date", "fact_receipt", "receipt_date_id"),
+            ("receivable_snapshot_date", "fact_receivable", "snapshot_date_id"),
+        ]
+        parts = [
+            f"select '{key}' as k, min({col}) as min_id, max({col}) as max_id "
+            f"from {table} where {col} is not null and {col} > 0"
+            for key, table, col in specs
+        ]
+        result = await self.session.execute(text(" union all ".join(parts)))
+        coverage: dict[str, dict] = {}
+        for row in result.mappings().all():
+            coverage[row["k"]] = {
+                "min": int(row["min_id"]) if row["min_id"] is not None else None,
+                "max": int(row["max_id"]) if row["max_id"] is not None else None,
+            }
+        return coverage
+
     async def get_db_info(self) -> dict[str, str]:
         sql = "select version()"
         result = await self.session.execute(text(sql))

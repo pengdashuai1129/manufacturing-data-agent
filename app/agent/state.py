@@ -86,6 +86,12 @@ class DataAgentState(TypedDict):
     # 别名展开后的召回关键词（员工姓名 / 编号等），让 Schema Linking 能命中 dim_employee.
     alias_keywords: list[str] | None
 
+    # 召回消融开关（默认 None 视为开启）：关闭取值 ES 召回 / 关闭向量召回（字段 + 指标）。
+    # 仅离线评测脚本使用，线上请求不传。
+    enable_value_recall: bool | None
+
+    enable_vector_recall: bool | None
+
     sql: str
 
     row_policy_note: str | None

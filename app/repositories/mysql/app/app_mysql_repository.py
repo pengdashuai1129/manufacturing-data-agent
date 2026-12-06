@@ -133,6 +133,8 @@ class AppMySQLRepository:
         elapsed_ms: int | None,
         node_timings: dict[str, int] | None,
         request_id: str | None,
+        segments_json: list | None = None,
+        caliber_json: dict | None = None,
     ):
 
         await self.session.execute(
@@ -144,6 +146,8 @@ class AppMySQLRepository:
                 answer_type=answer_type,
                 answer_text=answer_text,
                 result_json=result_json,
+                segments_json=segments_json,
+                caliber_json=caliber_json,
                 row_count=row_count,
                 elapsed_ms=elapsed_ms,
                 node_timings=node_timings,
@@ -164,6 +168,8 @@ class AppMySQLRepository:
             "answer_type": row.answer_type,
             "answer_text": row.answer_text,
             "result_json": row.result_json,
+            "segments_json": row.segments_json,
+            "caliber_json": row.caliber_json,
             "row_count": row.row_count,
             "elapsed_ms": row.elapsed_ms,
             "node_timings": row.node_timings,

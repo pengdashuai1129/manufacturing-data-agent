@@ -24,6 +24,7 @@ from app.repositories.qdrant.column_qdrant_repository import ColumnQdrantReposit
 from app.repositories.qdrant.metric_qdrant_repository import MetricQdrantRepository
 from app.services.auth_service import SESSION_COOKIE_NAME, AuthService
 from app.services.fact_write_service import FactWriteService
+from app.services.order_tracking_service import OrderTrackingService
 from app.services.query_service import QueryService
 
 
@@ -131,6 +132,15 @@ async def get_fact_write_service(
         write_repository=DWFactsWriteRepository(dw_session),
         app_mysql_repository=app_mysql_repository,
     )
+
+
+async def get_order_tracking_service(
+    dw_session: Annotated[AsyncSession, Depends(get_dw_session)],
+) -> OrderTrackingService:
+
+    from app.repositories.mysql.dw.order_tracking_repository import OrderTrackingRepository
+
+    return OrderTrackingService(OrderTrackingRepository(dw_session))
 
 
 async def get_query_service(

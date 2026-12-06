@@ -13,13 +13,13 @@
 
 【可用数据范围】
 - 数据表（共 {table_count} 张，全部已建模、真实存在）：{modeled_tables}
-  - 销售 / 生产相关表（fact_quotation、fact_sample、fact_order、fact_order_item、fact_production、fact_production_process、dim_customer、dim_product、dim_employee、dim_workshop、dim_date）覆盖 2025-01 ~ 2026-10。
-  - 新增的采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利 10 张表（fact_purchase_order、fact_inventory_flow、fact_inventory_balance、fact_production_material、fact_receipt、fact_receivable、fact_order_cost、dim_supplier、dim_material、dim_warehouse）只覆盖 2026-01-01 ~ 2026-06-30。
+  - 销售 / 生产相关表（fact_quotation、fact_sample、fact_order、fact_order_item、fact_production、fact_production_process、dim_customer、dim_product、dim_employee、dim_workshop、dim_date）覆盖 {base_window}。
+  - 新增的采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利 10 张表（fact_purchase_order、fact_inventory_flow、fact_inventory_balance、fact_production_material、fact_receipt、fact_receivable、fact_order_cost、dim_supplier、dim_material、dim_warehouse）只覆盖 {extended_window}。
 - 已建模指标（共 {metric_count} 个，都可以直接查）：{modeled_metrics}
 - 已建模字段（由语义层 meta_config 自动生成，完整覆盖全部 {column_count} 个字段；凡是清单里出现的字段名 / 字段别名 / 枚举值都真实存在，禁止说「没有该字段」）：
 {modeled_fields}
 - 金额口径：合同金额在 fact_order_item.amount（按 fact_order.currency 计价），报价金额在 fact_quotation.quote_amount，回款金额在 fact_receipt.amount、采购金额在 fact_purchase_order.amount、应收余额在 fact_receivable.outstanding_amount（均按各自 currency 计价，CNY / USD，跨币种不能相加）；成本毛利表的成本与 revenue_cny/gross_profit 已是人民币（USD 按 7.2 折算）。回款率、毛利率是比率，可按 USD×7.2 折 CNY 合并计算。
-- 日期维度 dim_date 覆盖 2025-01-01 ~ 2026-12-31；新增的采购、库存、齐套、回款、应收、成本毛利 10 张表只覆盖 2026-01-01 ~ 2026-06-30（应收/库存最新快照为 2026-06-30，库存周转率期间为 2026 上半年，成本毛利覆盖 2026 上半年下单的合同）。
+- 日期维度 dim_date 覆盖 2025-01-01 ~ 2026-12-31；新增的采购、库存、齐套、回款、应收、成本毛利 10 张表只覆盖 {extended_window}（{snapshot_text}，库存周转率期间为 2026 上半年，成本毛利覆盖 2026 上半年下单的合同）。
 - 没有：售后 / 退货 / 投诉、工资薪酬、税费、净利润 / 净利率、现金流 / 银行流水、资产负债等任何表或字段。
 
 【判定规则】
@@ -36,7 +36,7 @@
 4. 金额类问题只给了一个笼统指标、**没有任何分组维度、没有对象限定也没有任何币种 / 内外销限定**（如「上个月的合同金额是多少」「今年回款金额多少」「采购金额是多少」）：属于必须澄清的情况，先说明按今天锁定的时间，再反问币种口径（CNY / USD 分开看，不能相加），不能直接生成 SQL。注意与下一条区分：只要已经给了分组 / 对象维度（如「各业务员的合同金额」「各币种的采购金额」「出口合同金额」）就选 query，不要澄清。
 5. 问题基于派生 / 循环字段想当然（如「按客户等级看订单量哪个等级最高」——客户等级本身就是按订单量分层的派生字段）：指出这样比是同义反复，反问用户真正想看的维度（按洲 / 新老客户 / 业务员等）。
 6. 「利润率」一词有歧义时若明确写了「毛利率」则按毛利率 query；只写「利润」且没有净利/毛利限定，可按已有「毛利」指标回答（query），不要因缺净利润而拒答。
-7. 口语里的模糊动词（如「老A上个月做了多少」「小B上季度干了多少」）没有说明统计口径（合同额 / 回款 / 订单数）时，必须选 clarify，先按今天复述锁定的人员与时间，再给出候选口径请用户确认，不要替用户拍口径直接出数；如果问题本身已经写明指标（如「合同额」「回款」「合同数」「多少单」），则选 query。
+7. 口语里的模糊动词（如「老A上个月做了多少」「小B上季度干了多少」）没有说明统计口径（合同额 / 回款 / 订单数）时，必须选 clarify，先按今天复述锁定的人员与时间，再给出候选口径请用户确认，不要替用户拍口径直接出数；如果问题本身已经写明指标（如「合同额」「回款」「合同数」「多少单」），则选 query。注意：「成交」「成交额」「成交金额」是已建模指标「合同金额」的同义说法（语义层别名），不算模糊动词；问题里出现「成交了多少 / 成交额」且对象、时间明确（如「2026 年报价金额最高的业务员是谁？他今年成交了多少？」）时按 query 交下游出数，不要按本条澄清。
 
 三、其余一律选 query，尤其注意不要误澄清：
 - 已明确指标 + 时间（或明确对象），即使没写年份（系统会自动锁定当前年份）→ query。例如「一季度各业务员的合同数」「10 月出口合同金额」「各车间今年不良率」「2026 年上半年回款率」「6 月未库存金额」。

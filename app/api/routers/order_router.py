@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from app.api.dependencies import get_fact_write_service, require_writer
 from app.api.schemas.order_schema import OrderUpsertSchema
 from app.entities.user import User
+from app.services.csv_precheck_service import build_csv_precheck
 from app.services.fact_write_service import FactWriteError, FactWriteService
 
 order_router = APIRouter()
@@ -85,12 +86,12 @@ def _parse_csv(text: str) -> list[dict]:
     return [_to_payload(header, rows) for header, rows in groups.values()]
 
 
-def _fail(e: FactWriteError) -> HTTPException:
-    return HTTPException(
-        status_code=422,
-        detail={"message": "数据没通过校验，一条都没有写入",
-                "errors": [{"field": f, "message": m} for f, m in e.errors]},
-    )
+def _fail(e: FactWriteError, precheck: dict | None = None) -> HTTPException:
+    detail = {"message": "数据没通过校验，一条都没有写入",
+              "errors": [{"field": f, "message": m} for f, m in e.errors]}
+    if precheck is not None:
+        detail["precheck"] = precheck
+    return HTTPException(status_code=422, detail=detail)
 
 
 
@@ -203,20 +204,27 @@ async def import_orders_handler(
             "message": "文件不是 UTF-8 编码",
             "errors": [{"field": "文件", "message": "请用 UTF-8 或 Excel 导出的 CSV 重存一次"}]})
 
+    precheck = build_csv_precheck(text)
+
     try:
         payloads = _parse_csv(text)
     except FactWriteError as e:
-        raise _fail(e)
+        raise _fail(e, precheck)
 
     if not payloads:
         raise HTTPException(status_code=422, detail={
             "message": "CSV 里没有数据行",
-            "errors": [{"field": "文件", "message": "只有表头，没有内容"}]})
+            "errors": [{"field": "文件", "message": "只有表头，没有内容"}],
+            "precheck": precheck})
 
     if dry_run:
-        return await service.preview_import(payloads)
+        result = await service.preview_import(payloads)
+        result["precheck"] = precheck
+        return result
 
     try:
-        return await service.import_orders(payloads, user)
+        result = await service.import_orders(payloads, user)
+        result["precheck"] = precheck
+        return result
     except FactWriteError as e:
-        raise _fail(e)
+        raise _fail(e, precheck)

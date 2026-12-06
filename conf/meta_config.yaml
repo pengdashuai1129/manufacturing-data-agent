@@ -647,7 +647,7 @@ tables:
   - name: dim_supplier
     role: dim
     description: >
-      供应商维度表，共 10 家供应商（名称为虚构）。记录供应商主营业务类别
+      供应商维度表，共 10 家供应商（名称为示例）。记录供应商主营业务类别
       （管材 / 电器件 / 五金件 / 表面处理材料 / 包装材料）、所在地、供应商等级 A/B/C、
       账期天数、结算币种（CNY / USD）与合作状态。与 fact_purchase_order 关联，
       用于采购到货及时率、供应商延期排名等分析。
@@ -660,7 +660,7 @@ tables:
 
       - name: supplier_name
         role: dimension
-        description: 供应商名称（虚构，非真实企业）。
+        description: 供应商名称（示例，非真实企业）。
         alias: [供应商名称, 供应商, 供应商名字]
         sync: true
 

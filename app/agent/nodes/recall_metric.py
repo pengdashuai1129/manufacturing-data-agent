@@ -14,6 +14,10 @@ from app.prompt.prompt_loader import load_prompt
 
 async def recall_metric(state: DataAgentState, runtime: Runtime[DataAgentContext]):
     writer = runtime.stream_writer
+    if state.get("enable_vector_recall") is False:
+        writer("跳过指标向量召回（消融）")
+        return {"retrieved_metric_infos": []}
+
     writer("召回指标信息")
 
     query = state["query"]

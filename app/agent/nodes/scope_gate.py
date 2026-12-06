@@ -157,13 +157,33 @@ def _parse_llm_decision(text: str) -> dict | None:
 
 
 def build_scope_gate_prompt(
-    query: str, today: date | None = None, query_hints: str | None = None
+    query: str,
+    today: date | None = None,
+    query_hints: str | None = None,
+    watermark: dict | None = None,
 ) -> str:
     """用语义层自动生成的清单渲染 scope_gate 提示词。"""
 
     layer = get_semantic_layer()
     today_text = (today or date.today()).strftime("%Y-%m-%d")
     hints_text = query_hints or "（无）"
+    facts = (watermark or {}).get("facts") or {}
+    base_window = (
+        f"{facts.get('base_start')} ~ {facts.get('base_end')}"
+        if facts.get("base_start") and facts.get("base_end")
+        else "2025-01 ~ 2026-10"
+    )
+    extended_window = (
+        f"{facts.get('extended_start')} ~ {facts.get('extended_end')}"
+        if facts.get("extended_start") and facts.get("extended_end")
+        else "2026-01-01 ~ 2026-06-30"
+    )
+    snapshot_bits = []
+    if facts.get("receivable_snapshot"):
+        snapshot_bits.append(f"应收最新快照为 {facts['receivable_snapshot']}")
+    if facts.get("inventory_snapshot"):
+        snapshot_bits.append(f"库存最新快照为 {facts['inventory_snapshot']}")
+    snapshot_text = "、".join(snapshot_bits) or "应收/库存最新快照为 2026-06-30"
     # 替换顺序：先放自动生成的清单 / 提示，最后才替换 {query}，避免问题文本里的花括号被二次替换
     return (
         load_prompt("scope_gate")
@@ -175,6 +195,9 @@ def build_scope_gate_prompt(
         .replace("{modeled_fields}", modeled_fields_text(layer))
         .replace("{today}", today_text)
         .replace("{query_hints}", hints_text)
+        .replace("{base_window}", base_window)
+        .replace("{extended_window}", extended_window)
+        .replace("{snapshot_text}", snapshot_text)
         .replace("{query}", query)
     )
 
@@ -186,6 +209,16 @@ async def _load_employees(runtime: Runtime[DataAgentContext]) -> list[dict]:
     except Exception as e:
         logger.warning("读取 dim_employee 失败，跳过别名指代解析：{}: {}", type(e).__name__, e)
         return []
+
+
+async def _load_watermark(runtime: Runtime[DataAgentContext]) -> dict | None:
+    try:
+        from app.services.watermark_service import get_watermark
+
+        return await get_watermark(runtime.context["dw_mysql_repository"])
+    except Exception as e:
+        logger.warning("读取数据水位失败，使用默认覆盖说明：{}: {}", type(e).__name__, e)
+        return None
 
 
 def _query_response(
@@ -256,7 +289,9 @@ async def scope_gate(state: DataAgentState, runtime: Runtime[DataAgentContext]):
             "answer": clarify_reply,
         }
 
-    prompt = build_scope_gate_prompt(query, today, query_hints)
+    prompt = build_scope_gate_prompt(
+        query, today, query_hints, watermark=await _load_watermark(runtime)
+    )
 
     try:
         response = await llm.ainvoke(prompt)

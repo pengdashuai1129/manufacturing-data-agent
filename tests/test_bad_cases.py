@@ -21,8 +21,8 @@ RECORD = {
     "node_timings": {"generate_sql": 1500},
     "feedback": "down",
     "feedback_reason": "把 USD 也加进来了",
-    "feedback_at": "2026-12-24T12:00:00",
-    "created_at": "2026-12-24T11:59:50",
+    "feedback_at": "2026-06-30T12:00:00",
+    "created_at": "2026-06-30T11:59:50",
 }
 
 

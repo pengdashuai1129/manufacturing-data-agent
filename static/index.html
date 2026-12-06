@@ -178,6 +178,8 @@
       transition: background 0.2s;
     }
     .copy-btn:hover { background: #475569; }
+    .code-actions { display: inline-flex; gap: 6px; }
+    .code-block.collapsed pre { display: none; }
     .sql pre {
       background: #0f172a; color: #a5f3fc;
       padding: 12px 14px; overflow-x: auto; font-size: 13px;
@@ -186,6 +188,13 @@
       line-height: 1.6;
     }
 
+    .table-toolbar { display: flex; justify-content: flex-end; margin-top: 4px; }
+    .export-btn {
+      border: 1px solid var(--border); background: #fff; color: #475569;
+      padding: 4px 10px; border-radius: 8px; font-size: 12px; cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+    .export-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
     .table-wrap { overflow-x: auto; margin-top: 4px; border-radius: 10px; border: 1px solid var(--border); }
     table { border-collapse: collapse; width: 100%; font-size: 14px; }
     th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
@@ -212,6 +221,89 @@
     .assistant .sql:empty,
     .assistant .result:empty,
     .assistant .error:empty { display: none; }
+
+    .watermark {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+    .watermark:empty { display: none; }
+
+    .caliber {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+    .caliber:empty { display: none; }
+
+    .followup-note {
+      font-size: 12px;
+      color: var(--primary-dark);
+      background: #eef2ff;
+      border: 1px solid #ddd6fe;
+      border-radius: 8px;
+      padding: 5px 9px;
+      margin-bottom: 8px;
+      line-height: 1.5;
+    }
+    .followup-note[hidden] { display: none; }
+
+    .segments { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+    .segments[hidden] { display: none; }
+    .segment-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #fbfcfe;
+    }
+    .segment-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      margin-bottom: 6px;
+      line-height: 1.5;
+    }
+    .segment-title .seg-idx {
+      display: inline-block;
+      background: #eef2ff;
+      color: var(--primary);
+      border-radius: 999px;
+      padding: 1px 8px;
+      margin-right: 6px;
+      font-size: 11px;
+    }
+    .segment-progress { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .segment-progress:empty { display: none; }
+    .segment-card .answer,
+    .segment-card .sql,
+    .segment-card .result,
+    .segment-card .error,
+    .segment-card .caliber { margin-top: 6px; }
+    .segment-card .answer:empty,
+    .segment-card .sql:empty,
+    .segment-card .result:empty,
+    .segment-card .error:empty,
+    .segment-card .caliber:empty { display: none; }
+
+    .precheck {
+      margin-top: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .precheck[hidden] { display: none; }
+    .precheck.ok { background: #f0fdf4; border-color: #bbf7d0; }
+    .precheck.has-conflict { background: #fff7ed; border-color: #fed7aa; }
+    .precheck-head { font-weight: 700; margin-bottom: 4px; }
+    .precheck.ok .precheck-head { color: var(--green); }
+    .precheck.has-conflict .precheck-head { color: #c2410c; }
+    .precheck ul { margin: 6px 0 0 18px; color: #9a3412; }
+    .precheck .precheck-meta { color: var(--muted); font-size: 12px; }
 
     .input-row {
       display: flex; gap: 12px; padding: 16px 20px;
@@ -654,6 +746,94 @@
     .bp-item.done { background: var(--green-bg); color: var(--green); }
     .bp-item.err { background: #fee2e2; color: #b91c1c; }
 
+    .tracking-sheet { width: min(760px, 100%); }
+    .tracking-head h1 { font-size: 20px; margin-bottom: 12px; }
+    .tracking-search { display: flex; gap: 8px; margin-bottom: 10px; }
+    .tracking-search input {
+      flex: 1;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+    }
+    .tracking-search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15); }
+    .tracking-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .tracking-quick button {
+      border: 1px solid #ddd6fe;
+      background: #f5f3ff;
+      color: var(--primary-dark);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .tracking-quick button:hover { background: #ede9fe; border-color: var(--primary); }
+    .tracking-error { color: #b91c1c; font-size: 13px; margin-bottom: 10px; }
+    .tracking-summary {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      line-height: 1.6;
+      margin-bottom: 10px;
+      background: var(--green-bg);
+      color: var(--green);
+    }
+    .tracking-summary.bad { background: #fee2e2; color: #b91c1c; font-weight: 600; }
+    .tracking-order-meta { font-size: 12px; color: var(--muted); line-height: 1.7; margin-bottom: 12px; }
+    .tl-stage {
+      border: 1px solid var(--border);
+      border-left: 4px solid #94a3b8;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      background: #fff;
+    }
+    .tl-stage.delayed {
+      border-color: #fca5a5;
+      border-left-color: #dc2626;
+      background: #fef2f2;
+    }
+    .tl-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+    .tl-idx {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: #475569;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tl-stage.delayed .tl-idx { background: #dc2626; color: #fff; }
+    .tl-label { font-weight: 600; font-size: 15px; }
+    .tl-status {
+      font-size: 12px;
+      border-radius: 999px;
+      padding: 1px 8px;
+      background: #e2e8f0;
+      color: #475569;
+    }
+    .tl-stage.delayed .tl-status { background: #dc2626; color: #fff; }
+    .tl-date { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .tl-stage.delayed .tl-date { color: #b91c1c; }
+    .tl-detail { font-size: 13px; color: var(--text); line-height: 1.6; }
+    .tl-attr { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .tl-chip {
+      font-size: 12px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1px solid #fca5a5;
+      color: #b91c1c;
+    }
+    .example-item .tracking-id { font-weight: 600; display: block; }
+    .example-item .tracking-hint { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+
     @media print {
       html, body {
         height: auto !important;
@@ -678,6 +858,7 @@
         padding: 0 !important;
       }
       .briefing-actions { display: none !important; }
+      .tracking-modal { display: none !important; }
       .briefing-section { break-inside: avoid; }
       .table-wrap { overflow: visible !important; }
     }
@@ -854,6 +1035,7 @@
           首次导入请先点「预检」——它会走**同一套**校验但一行都不写，
           有错的话会一次把每一行的每一处都列出来。
         </div>
+        <div id="csv-precheck" class="precheck" hidden></div>
       </div>
 
       <div class="card" id="admin-badcase-card" hidden>
@@ -885,6 +1067,24 @@
         <button class="btn btn-ghost" id="briefing-close-btn">关闭</button>
       </div>
       <div class="briefing-body" id="briefing-body"></div>
+    </div>
+  </div>
+
+  <div class="briefing-modal tracking-modal" id="tracking-modal" hidden>
+    <div class="briefing-sheet tracking-sheet">
+      <div class="briefing-actions">
+        <button class="btn btn-ghost" id="tracking-close-btn">关闭</button>
+      </div>
+      <div class="tracking-head">
+        <h1>订单全链路追踪</h1>
+        <div class="tracking-search">
+          <input id="tracking-input" placeholder="输入合同号，如 HFF-1200254" />
+          <button class="btn btn-primary" id="tracking-go-btn">查询</button>
+        </div>
+        <div class="tracking-quick" id="tracking-quick"></div>
+        <div class="tracking-error" id="tracking-error" hidden></div>
+      </div>
+      <div class="tracking-result" id="tracking-result"></div>
     </div>
   </div>
 
@@ -985,15 +1185,13 @@
       sales_manager: '业务主管',
       salesman: '业务员',
     };
-    const DATA_WATERMARK =
-      '数据水位：销售 / 生产 11 张表覆盖 2025-01 ~ 2026-10；' +
-      '采购 / 库存 / 齐套 / 回款 / 应收 / 成本毛利 10 张表覆盖 2026-01-01 ~ 2026-06-30' +
-      '（库存与应收为 2026-06-30 快照）。';
+    let DATA_WATERMARK = '数据水位：从数仓读取中…';
 
     let currentAssistant = null;
     let pendingEl = null;
     let currentUser = null;
     let sending = false;
+    let conversationHistory = [];
     let sidebarCollapsed = false;
     let briefingRunning = false;
     let lastBriefing = null;
@@ -1042,6 +1240,17 @@
           sidebarBody.appendChild(btn);
         });
       });
+      const trackTitle = document.createElement('div');
+      trackTitle.className = 'sidebar-group-title';
+      trackTitle.textContent = '🔎 订单追踪示例';
+      sidebarBody.appendChild(trackTitle);
+      const trackList = document.createElement('div');
+      trackList.className = 'history-list';
+      trackList.id = 'tracking-examples';
+      trackList.innerHTML = '<div class="history-empty">加载中…</div>';
+      sidebarBody.appendChild(trackList);
+      loadTrackingExamples();
+
       const histTitle = document.createElement('div');
       histTitle.className = 'sidebar-group-title';
       histTitle.textContent = '🕘 最近历史';
@@ -1076,10 +1285,14 @@
         <div class="avatar">🤖</div>
         <div class="bubble">
           <div class="progress"><span class="elapsed" hidden></span></div>
+          <div class="followup-note" hidden></div>
+          <div class="segments" hidden></div>
           <div class="answer"></div>
           <div class="sql"></div>
           <div class="result"></div>
           <div class="error"></div>
+          <div class="caliber"></div>
+          <div class="watermark"></div>
           <div class="feedback-row" hidden></div>
         </div>
       `;
@@ -1087,16 +1300,111 @@
       scrollToBottom();
       const bubble = wrapper.querySelector('.bubble');
       return {
+        bubble: bubble,
         progress: bubble.querySelector('.progress'),
         elapsed: bubble.querySelector('.elapsed'),
+        followup: bubble.querySelector('.followup-note'),
+        segments: bubble.querySelector('.segments'),
         answer: bubble.querySelector('.answer'),
         sql: bubble.querySelector('.sql'),
         result: bubble.querySelector('.result'),
         error: bubble.querySelector('.error'),
+        caliber: bubble.querySelector('.caliber'),
+        watermark: bubble.querySelector('.watermark'),
         feedback: bubble.querySelector('.feedback-row'),
         queryId: null,
         isHistory: false,
+        activeSegment: null,
+        segmentRefs: [],
       };
+    }
+
+    function ensureSegments(subQuestions, assistant) {
+      const a = assistant || currentAssistant;
+      if (!a) return;
+      a.segments.innerHTML = '';
+      a.segments.hidden = false;
+      a.segmentRefs = [];
+      a.answer.innerHTML = '';
+      a.sql.innerHTML = '';
+      a.result.innerHTML = '';
+      a.error.innerHTML = '';
+      a.caliber.innerHTML = '';
+      (subQuestions || []).forEach((q, idx) => {
+        const card = document.createElement('div');
+        card.className = 'segment-card';
+        card.innerHTML = `
+          <div class="segment-title"><span class="seg-idx">子问题 ${idx + 1}</span></div>
+          <div class="segment-progress"></div>
+          <div class="answer"></div>
+          <div class="sql"></div>
+          <div class="result"></div>
+          <div class="error"></div>
+          <div class="caliber"></div>
+        `;
+        card.querySelector('.segment-title').append(document.createTextNode(q || ''));
+        a.segments.appendChild(card);
+        a.segmentRefs.push({
+          card: card,
+          progress: card.querySelector('.segment-progress'),
+          answer: card.querySelector('.answer'),
+          sql: card.querySelector('.sql'),
+          result: card.querySelector('.result'),
+          error: card.querySelector('.error'),
+          caliber: card.querySelector('.caliber'),
+        });
+      });
+    }
+
+    function activeTarget(msg) {
+      if (!currentAssistant) return null;
+      if (msg && msg.segment_index != null && currentAssistant.segmentRefs[msg.segment_index]) {
+        return currentAssistant.segmentRefs[msg.segment_index];
+      }
+      return currentAssistant;
+    }
+
+    function sqlBlockHtml(sql) {
+      return '<div class="code-block collapsed">' +
+        '<div class="code-header"><span>SQL</span>' +
+          '<span class="code-actions">' +
+            '<button class="copy-btn toggle-btn" onclick="toggleSql(this)">展开</button>' +
+            '<button class="copy-btn" onclick="copySql(this)">复制</button>' +
+          '</span></div>' +
+        '<pre><code>' + escapeHtml(sql) + '</code></pre>' +
+      '</div>';
+    }
+
+    function toggleSql(btn) {
+      const block = btn.closest('.code-block');
+      if (!block) return;
+      const collapsed = block.classList.toggle('collapsed');
+      btn.textContent = collapsed ? '展开' : '收起';
+    }
+
+    function fillSegmentCard(refs, seg) {
+      if (!refs || !seg) return;
+      refs.progress.textContent = seg.status
+        ? ('✓ ' + seg.status + (seg.elapsed_ms != null ? '（' + (seg.elapsed_ms / 1000).toFixed(1) + 's）' : ''))
+        : '';
+      if (seg.answer_type === 'clarify' || seg.answer_type === 'no_data') {
+        refs.answer.innerHTML = '<div class="answer-box">' + escapeHtml(seg.answer_text || '') + '</div>';
+      } else if (seg.status === 'rejected' || seg.status === 'error') {
+        refs.error.innerHTML = '<div class="error-box">⚠️ ' + escapeHtml(seg.answer_text || '') + '</div>';
+      } else {
+        if (Array.isArray(seg.result)) {
+          refs.result.innerHTML = '<div class="section-title">查询结果</div>' + renderTable(seg.result);
+        }
+        if (seg.answer_text && (!Array.isArray(seg.result) || seg.answer_type)) {
+          refs.answer.innerHTML = '<div class="answer-box">' + escapeHtml(seg.answer_text) + '</div>';
+        }
+      }
+      if (seg.sql) {
+        refs.sql.innerHTML = sqlBlockHtml(seg.sql);
+      }
+      if (refs.caliber) {
+        refs.caliber.textContent = (seg.caliber && seg.caliber.text) ? ('口径：' + seg.caliber.text) : '';
+      }
     }
 
     function addWelcomeMessage(user) {
@@ -1158,22 +1466,63 @@
       });
     }
 
-    function setSql(sql) {
-      currentAssistant.sql.innerHTML =
-        '<div class="code-block">' +
-          '<div class="code-header"><span>SQL</span>' +
-            '<button class="copy-btn" onclick="copySql(this)">复制</button></div>' +
-          '<pre><code>' + escapeHtml(sql) + '</code></pre>' +
-        '</div>';
+    function setSql(sql, target) {
+      target = target || currentAssistant;
+      target.sql.innerHTML = sqlBlockHtml(sql);
       scrollToBottom();
     }
+
+    let tableSeq = 0;
+    const tableStore = new Map();
+
+    function csvCell(v) {
+      const s = v == null ? '' : String(v);
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    }
+
+    function tableToCsv(result) {
+      const columns = Object.keys(result[0]);
+      const lines = [columns.map(csvCell).join(',')];
+      result.forEach((row) => {
+        lines.push(columns.map((c) => csvCell(row[c])).join(','));
+      });
+      return lines.join('\r\n') + '\r\n';
+    }
+
+    function exportResultCsv(tableId) {
+      const result = tableStore.get(tableId);
+      if (!Array.isArray(result) || result.length === 0) return;
+      const csv = tableToCsv(result);
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate())
+        + '-' + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '问数结果-' + stamp + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    document.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.export-btn') : null;
+      if (btn && btn.dataset.tableId) exportResultCsv(btn.dataset.tableId);
+    });
 
     function renderTable(result) {
       if (!Array.isArray(result) || result.length === 0) {
         return '<div class="empty-result">（查询无结果）</div>';
       }
+      const tableId = 'tbl-' + (++tableSeq);
+      tableStore.set(tableId, result);
       const columns = Object.keys(result[0]);
-      let html = '<div class="table-wrap"><table><thead><tr>';
+      let html = '<div class="table-toolbar">' +
+        '<button type="button" class="export-btn" data-table-id="' + tableId + '">导出 CSV</button>' +
+        '</div><div class="table-wrap"><table><thead><tr>';
       columns.forEach((c) => { html += '<th>' + escapeHtml(String(c)) + '</th>'; });
       html += '</tr></thead><tbody>';
       result.forEach((row) => {
@@ -1188,20 +1537,23 @@
       return html;
     }
 
-    function setResult(result) {
-      currentAssistant.result.innerHTML =
+    function setResult(result, target) {
+      target = target || currentAssistant;
+      target.result.innerHTML =
         '<div class="section-title">查询结果</div>' + renderTable(result);
       scrollToBottom();
     }
 
-    function showError(message) {
-      currentAssistant.error.innerHTML =
+    function showError(message, target) {
+      target = target || currentAssistant;
+      target.error.innerHTML =
         '<div class="error-box">⚠️ ' + escapeHtml(message) + '</div>';
       scrollToBottom();
     }
 
-    function setAnswer(message) {
-      currentAssistant.answer.innerHTML =
+    function setAnswer(message, target) {
+      target = target || currentAssistant;
+      target.answer.innerHTML =
         '<div class="answer-box">' + escapeHtml(message) + '</div>';
       scrollToBottom();
     }
@@ -1211,34 +1563,86 @@
         case 'start':
           if (currentAssistant) currentAssistant.queryId = msg.query_id;
           break;
-        case 'progress':
+        case 'progress': {
           if (currentAssistant && currentAssistant.elapsed && typeof msg.elapsed_ms === 'number') {
             currentAssistant.elapsed.textContent = '已耗时 ' + (msg.elapsed_ms / 1000).toFixed(1) + 's';
           }
-          addProgressStep(msg.label);
+          const tgt = activeTarget(msg);
+          if (tgt && tgt.card) {
+            tgt.progress.textContent = '⏳ ' + (msg.label || '处理中');
+            scrollToBottom();
+          } else {
+            addProgressStep(msg.label);
+          }
           break;
-        case 'answer':   setAnswer(msg.message); break;
-        case 'sql':      setSql(msg.sql); break;
+        }
+        case 'follow_up':
+          if (currentAssistant && currentAssistant.followup && msg.note) {
+            currentAssistant.followup.hidden = false;
+            currentAssistant.followup.textContent = msg.note;
+          }
+          break;
+        case 'decompose':
+          ensureSegments(msg.sub_questions || []);
+          if (currentAssistant && currentAssistant.followup) {
+            currentAssistant.followup.hidden = false;
+            currentAssistant.followup.textContent =
+              msg.note || ('复合问题已拆分为 ' + (msg.count || (msg.sub_questions || []).length) + ' 个子问题，逐个子问作答：');
+          }
+          scrollToBottom();
+          break;
+        case 'segment_start':
+          if (currentAssistant && currentAssistant.segmentRefs[msg.index]) {
+            currentAssistant.segmentRefs[msg.index].progress.textContent = '⏳ 处理中…';
+            scrollToBottom();
+          }
+          break;
+        case 'segment_end':
+          if (currentAssistant && currentAssistant.segmentRefs[msg.index]) {
+            const refs = currentAssistant.segmentRefs[msg.index];
+            refs.progress.textContent = '✓ ' + (msg.status || 'ok')
+              + (msg.elapsed_ms != null ? '（' + (msg.elapsed_ms / 1000).toFixed(1) + 's）' : '');
+            scrollToBottom();
+          }
+          break;
+        case 'answer':   setAnswer(msg.message, activeTarget(msg)); break;
+        case 'sql':      setSql(msg.sql, activeTarget(msg)); break;
         case 'sql_final':
           if (msg.note) {
+            const tgt = activeTarget(msg);
             const noteEl = document.createElement('div');
             noteEl.className = 'muted';
             noteEl.style.cssText = 'font-size:12px;margin-top:4px';
             noteEl.textContent = msg.note;
-            currentAssistant.sql.appendChild(noteEl);
+            if (tgt && tgt.sql) tgt.sql.appendChild(noteEl);
           }
           break;
-        case 'result':   setResult(msg.result); break;
-        case 'error':    showError(msg.message); break;
+        case 'result':   setResult(msg.result, activeTarget(msg)); break;
+        case 'caliber': {
+          const tgt = activeTarget(msg);
+          if (tgt && tgt.caliber && msg.caliber && msg.caliber.text) {
+            tgt.caliber.textContent = '口径：' + msg.caliber.text;
+          }
+          break;
+        }
+        case 'error':    showError(msg.message, activeTarget(msg)); break;
+        case 'watermark':
+          if (msg.text) {
+            DATA_WATERMARK = msg.text;
+            if (currentAssistant && currentAssistant.watermark) {
+              currentAssistant.watermark.textContent = msg.text;
+            }
+          }
+          break;
         default:         console.warn('未知消息类型：', msg); break;
       }
     }
 
-    async function streamQuery(rawQuery, onEvent) {
+    async function streamQuery(rawQuery, onEvent, history) {
       const response = await fetch('/api/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: rawQuery }),
+        body: JSON.stringify({ query: rawQuery, history: history || [] }),
       });
 
       if (response.status === 401) {
@@ -1280,6 +1684,11 @@
 
       addUserMessage(query);
       inputEl.value = '';
+      const history = conversationHistory.slice(-6);
+      conversationHistory.push(query);
+      if (conversationHistory.length > 12) {
+        conversationHistory = conversationHistory.slice(-12);
+      }
       currentAssistant = addAssistantMessage();
       setPending(true);
       setSending(true);
@@ -1300,7 +1709,7 @@
             lastElapsedMs = msg.elapsed_ms;
           }
           handleMessage(msg);
-        });
+        }, history);
       } catch (err) {
         showError('请求失败：' + err.message);
       } finally {
@@ -1465,7 +1874,16 @@
       assistant.progress.remove();
       assistant.queryId = item.id;
       const status = item.status || '';
-      if (status === 'clarify' || status === 'no_data') {
+      if (Array.isArray(item.segments_json) && item.segments_json.length) {
+        ensureSegments(item.segments_json.map((s) => s.query || ''), assistant);
+        item.segments_json.forEach((seg, idx) => {
+          const refs = assistant.segmentRefs[idx];
+          if (refs) {
+            if (seg.sql) refs.sql.innerHTML = sqlBlockHtml(seg.sql);
+            fillSegmentCard(refs, seg);
+          }
+        });
+      } else if (status === 'clarify' || status === 'no_data') {
         assistant.answer.innerHTML = '<div class="answer-box">' + escapeHtml(item.answer_text || '') + '</div>';
       } else if (status === 'rejected' || status === 'error' || status === 'running') {
         if (item.answer_text) {
@@ -1478,19 +1896,18 @@
           assistant.answer.innerHTML = '<div class="answer-box">' + escapeHtml(item.answer_text) + '</div>';
         }
       }
-      if (item.final_sql && status === 'ok') {
-        assistant.sql.innerHTML =
-          '<div class="code-block">' +
-            '<div class="code-header"><span>SQL</span>' +
-              '<button class="copy-btn" onclick="copySql(this)">复制</button></div>' +
-            '<pre><code>' + escapeHtml(item.final_sql) + '</code></pre>' +
-          '</div>';
+      if (item.final_sql && status === 'ok' && !(Array.isArray(item.segments_json) && item.segments_json.length)) {
+        assistant.sql.innerHTML = sqlBlockHtml(item.final_sql);
       }
       if (item.feedback) {
         assistant.feedback.hidden = false;
         markFeedbackDone(assistant.feedback, item.feedback, item.feedback_reason || '');
       } else if (item.id != null) {
         attachFeedback(assistant, item.id);
+      }
+      if (assistant.watermark && DATA_WATERMARK) assistant.watermark.textContent = DATA_WATERMARK;
+      if (item.caliber_json && item.caliber_json.text) {
+        assistant.caliber.textContent = '口径：' + item.caliber_json.text;
       }
     }
 
@@ -1531,7 +1948,7 @@
         '- 角色模板：' + roleLabelOf(briefing.templateRole),
         '- 生成人：' + (currentUser ? (currentUser.display_name || currentUser.username) : ''),
         '- 生成时间：' + genText,
-        '- ' + DATA_WATERMARK,
+        '- ' + (briefing.watermark || DATA_WATERMARK),
         '',
       ];
       briefing.items.forEach((it, idx) => {
@@ -1556,7 +1973,7 @@
         + '<div class="briefing-meta">角色模板：' + escapeHtml(roleLabelOf(briefing.templateRole))
         + ' ｜ 生成人：' + escapeHtml(currentUser ? (currentUser.display_name || currentUser.username) : '')
         + ' ｜ 生成时间：' + escapeHtml(genText) + '</div>'
-        + '<div class="briefing-meta">' + escapeHtml(DATA_WATERMARK) + '</div></div>';
+        + '<div class="briefing-meta">' + escapeHtml(briefing.watermark || DATA_WATERMARK) + '</div></div>';
       briefing.items.forEach((it, idx) => {
         html += '<section class="briefing-section"><h2>' + (idx + 1) + '. ' + escapeHtml(it.label) + '</h2>'
           + '<div class="briefing-q">问：' + escapeHtml(it.question) + '（耗时 ' + it.elapsed.toFixed(1) + 's）</div>';
@@ -1578,6 +1995,7 @@
       if (briefingRunning || sending || !currentUser) return;
       const templateRole = briefingRoleKey();
       const template = BRIEFING_TEMPLATES[templateRole] || BRIEFING_TEMPLATES.boss;
+      await loadWatermark();
 
       briefingRunning = true;
       briefingBtn.disabled = true;
@@ -1635,6 +2053,7 @@
         lastBriefing = {
           templateRole: templateRole,
           generatedAt: new Date(),
+          watermark: DATA_WATERMARK,
           items: results,
         };
         renderBriefing(lastBriefing);
@@ -1709,6 +2128,17 @@
     document.getElementById('load-badcases-btn').addEventListener('click', loadBadCases);
     document.getElementById('export-badcases-btn').addEventListener('click', exportBadCases);
 
+    async function loadWatermark() {
+      try {
+        const res = await fetch('/api/data-watermark');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.text) DATA_WATERMARK = data.text;
+      } catch (err) {
+        console.warn('加载数据水位失败：', err);
+      }
+    }
+
     async function loadIdentity() {
       let response;
       try {
@@ -1739,8 +2169,200 @@
 
       addWelcomeMessage(currentUser);
       renderExamples(currentUser);
+      loadWatermark();
       loadHistory();
     }
+
+    // ---- 订单全链路追踪 ----
+    const trackingModal = document.getElementById('tracking-modal');
+    const trackingInput = document.getElementById('tracking-input');
+    const trackingResult = document.getElementById('tracking-result');
+    const trackingError = document.getElementById('tracking-error');
+    const trackingQuick = document.getElementById('tracking-quick');
+    let trackingExamples = [];
+
+    function renderTrackingQuick() {
+      trackingQuick.innerHTML = '';
+      if (!trackingExamples.length) return;
+      trackingExamples.forEach((ex) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.textContent = ex.order_id + ' · ' + ex.label;
+        chip.addEventListener('click', () => {
+          trackingInput.value = ex.order_id;
+          loadTracking(ex.order_id);
+        });
+        trackingQuick.appendChild(chip);
+      });
+    }
+
+    async function loadTrackingExamples() {
+      const list = document.getElementById('tracking-examples');
+      try {
+        const res = await fetch('/api/tracking/examples');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        trackingExamples = (data && data.examples) || [];
+        renderTrackingQuick();
+        if (!list) return;
+        list.innerHTML = '';
+        if (!trackingExamples.length) {
+          list.innerHTML = '<div class="history-empty">当前角色暂无可演示的合同</div>';
+          return;
+        }
+        trackingExamples.forEach((ex) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'example-item';
+          btn.innerHTML = '<span class="tracking-id"></span><span class="tracking-hint"></span>';
+          btn.querySelector('.tracking-id').textContent = ex.order_id + ' · ' + ex.label;
+          btn.querySelector('.tracking-hint').textContent = ex.hint || '';
+          btn.addEventListener('click', () => {
+            if (isNarrowScreen()) setSidebarCollapsed(true);
+            openTrackingModal(ex.order_id);
+          });
+          list.appendChild(btn);
+        });
+      } catch (err) {
+        if (list) list.innerHTML = '<div class="history-empty">示例加载失败</div>';
+      }
+    }
+
+    function openTrackingModal(orderId) {
+      trackingModal.hidden = false;
+      trackingError.hidden = true;
+      trackingInput.value = orderId || '';
+      renderTrackingQuick();
+      if (orderId) {
+        loadTracking(orderId);
+      } else if (!trackingResult.innerHTML) {
+        trackingResult.innerHTML =
+          '<div class="history-empty">输入合同号后点「查询」，或点上方的示例合同号。</div>';
+      }
+      setTimeout(() => trackingInput.focus(), 0);
+    }
+
+    function closeTrackingModal() {
+      trackingModal.hidden = true;
+    }
+
+    function _fmtAmount(v) {
+      const n = Number(v);
+      if (!isFinite(n)) return '—';
+      return n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function _trackingChips(stage, currency) {
+      if (!stage.delayed) return [];
+      const a = stage.attribution || {};
+      const chips = [];
+      if (stage.key === 'receipt') {
+        if (a.overdue_days != null) chips.push('逾期天数：' + a.overdue_days + ' 天');
+        if (a.aging_bucket) chips.push('账龄：' + a.aging_bucket);
+        if (a.outstanding_amount != null) {
+          chips.push('未收金额：' + _fmtAmount(a.outstanding_amount) + ' ' + currency);
+        }
+        if (a.due_date) chips.push('到期日：' + a.due_date);
+      } else {
+        if (a.delay_days != null) chips.push('延期天数：' + a.delay_days + ' 天');
+        if (a.delay_reason) chips.push('原因：' + a.delay_reason);
+        if (a.kitting_rate_pct != null) {
+          chips.push('齐套率：' + a.kitting_rate_pct + '%' +
+            (a.kitting_status ? '（' + a.kitting_status + '）' : ''));
+        }
+        if (a.shortage_qty != null && Number(a.shortage_qty) > 0) {
+          chips.push('缺料：' + a.shortage_qty + ' 件');
+        }
+        if (a.shortage_reasons) chips.push('缺料原因：' + a.shortage_reasons);
+      }
+      return chips;
+    }
+
+    function renderTimeline(data) {
+      const order = data.order || {};
+      const currency = order.currency || '';
+      const summaryCls = data.has_delay ? 'tracking-summary bad' : 'tracking-summary';
+      const meta = [
+        '合同 ' + (order.order_id || data.order_id || '—'),
+        '客户 ' + (order.customer_name || '—') + '（' + (order.customer_id || '—') + '）',
+        '业务员 ' + (order.employee_name || '—') + '（' + (order.employee_id || '—') + '）',
+        '金额 ' + _fmtAmount(order.amount) + ' ' + currency,
+        '类型 ' + (order.contract_type || '—'),
+        '状态 ' + (order.order_status || '—'),
+      ].join('｜');
+
+      let html = '<div class="' + summaryCls + '">' + escapeHtml(data.summary || '') + '</div>';
+      html += '<div class="tracking-order-meta">' + escapeHtml(meta) + '</div>';
+
+      (data.stages || []).forEach((st, idx) => {
+        const delayed = !!st.delayed;
+        let dateText = '—';
+        if (st.date && st.planned_date && st.planned_date !== st.date) {
+          dateText = '计划 ' + st.planned_date + ' → 实际 ' + st.date;
+        } else if (st.date) {
+          dateText = '节点日期 ' + st.date;
+        } else if (st.planned_date) {
+          dateText = '计划 ' + st.planned_date + '（尚无实际日期）';
+        }
+        const chips = _trackingChips(st, currency);
+        html += '<div class="tl-stage' + (delayed ? ' delayed' : '') + '">';
+        html += '<div class="tl-head">';
+        html += '<span class="tl-idx">' + (idx + 1) + '</span>';
+        html += '<span class="tl-label">' + escapeHtml(st.label || '') + '</span>';
+        html += '<span class="tl-status">' + escapeHtml(st.status || '') + '</span>';
+        html += '<span class="tl-date">' + escapeHtml(dateText) + '</span>';
+        html += '</div>';
+        html += '<div class="tl-detail">' + escapeHtml(st.detail || '') + '</div>';
+        if (chips.length) {
+          html += '<div class="tl-attr">';
+          chips.forEach((c) => {
+            html += '<span class="tl-chip">' + escapeHtml(c) + '</span>';
+          });
+          html += '</div>';
+        }
+        html += '</div>';
+      });
+      trackingResult.innerHTML = html;
+    }
+
+    async function loadTracking(orderId) {
+      const id = String(orderId || '').trim();
+      if (!id) return;
+      trackingError.hidden = true;
+      trackingResult.innerHTML = '<div class="history-empty">加载时间线中…</div>';
+      try {
+        const res = await fetch('/api/tracking/' + encodeURIComponent(id));
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          trackingResult.innerHTML = '';
+          trackingError.textContent = (data && data.detail) || ('查询失败：HTTP ' + res.status);
+          trackingError.hidden = false;
+          return;
+        }
+        renderTimeline(data);
+      } catch (err) {
+        trackingResult.innerHTML = '';
+        trackingError.textContent = '查询失败：' + err;
+        trackingError.hidden = false;
+      }
+    }
+
+    document.getElementById('tracking-go-btn').addEventListener('click', () => {
+      loadTracking(trackingInput.value);
+    });
+    trackingInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        loadTracking(trackingInput.value);
+      }
+    });
+    document.getElementById('tracking-close-btn').addEventListener('click', closeTrackingModal);
+    trackingModal.addEventListener('click', (e) => {
+      if (e.target === trackingModal) closeTrackingModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !trackingModal.hidden) closeTrackingModal();
+    });
 
     sidebarToggle.addEventListener('click', () => setSidebarCollapsed(true));
     sidebarReopenBtn.addEventListener('click', () => setSidebarCollapsed(false));
@@ -2121,6 +2743,35 @@
       });
     }
 
+    function renderCsvPrecheck(p) {
+      const el = document.getElementById('csv-precheck');
+      if (!p) {
+        el.hidden = true;
+        el.innerHTML = '';
+        return;
+      }
+      el.className = 'precheck ' + (p.has_conflict ? 'has-conflict' : 'ok');
+      let html = '<div class="precheck-head">导入预检报告：' + escapeHtml(p.summary) + '</div>';
+      html += '<div class="precheck-meta">行数 ' + p.total_rows + ' ｜ 合同数 ' + p.order_count
+        + ' ｜ 空值列：' + (p.empty_columns.length ? escapeHtml(p.empty_columns.join('、')) : '无')
+        + '</div>';
+      if (p.partial_empty_columns && p.partial_empty_columns.length) {
+        html += '<div class="precheck-meta">部分空值列：' + p.partial_empty_columns.map((c) =>
+          escapeHtml(c.column + '（' + c.empty_rows + '/' + c.total_rows + ' 空）')).join('、')
+          + '</div>';
+      }
+      if (p.conflicts && p.conflicts.length) {
+        html += '<ul>';
+        p.conflicts.forEach((c) => { html += '<li>' + escapeHtml(c.message) + '</li>'; });
+        if (p.truncated_conflicts) {
+          html += '<li>……仅展示前 ' + p.conflicts.length + ' 处，共 ' + p.conflict_count + ' 处</li>';
+        }
+        html += '</ul>';
+      }
+      el.innerHTML = html;
+      el.hidden = false;
+    }
+
     async function submitCsv(dryRun) {
       const file = document.getElementById('csv-file').files[0];
       if (!file) {
@@ -2136,11 +2787,13 @@
       if (res.status === 403) { showNotice('err', '当前角色没有数据录入权限'); return; }
       if (res.status === 422) {
         const detail = (data && data.detail) || {};
+        renderCsvPrecheck(detail.precheck || null);
         showNotice('err', detail.message || 'CSV 没通过校验', detail.errors);
         return;
       }
       if (!res.ok) { showNotice('err', '导入失败（HTTP ' + res.status + '）'); return; }
 
+      renderCsvPrecheck(data.precheck || null);
       const lines = data.results.map((r) =>
         r.order_id + '（' + r.items + ' 行明细 / ' + r.production + ' 张生产指令）');
       showNotice('ok',
@@ -2148,6 +2801,8 @@
         + lines.join('；'));
       if (!dryRun) loadRecent();
     }
+
+    document.getElementById('csv-file').addEventListener('change', () => renderCsvPrecheck(null));
 
     document.getElementById('add-item').addEventListener('click', () => addRow({}));
     document.getElementById('reset-btn').addEventListener('click', resetForm);

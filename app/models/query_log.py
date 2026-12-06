@@ -19,6 +19,8 @@ class QueryLogMySQL(Base):
     answer_type: Mapped[str | None] = mapped_column(String(16), comment="直接回答类型：clarify/no_data")
     answer_text: Mapped[str | None] = mapped_column(Text, comment="结论摘要/直接回答原文/错误信息")
     result_json: Mapped[list | None] = mapped_column(JSON, comment="查询结果快照")
+    segments_json: Mapped[list | None] = mapped_column(JSON, comment="复合问题分段作答快照")
+    caliber_json: Mapped[dict | None] = mapped_column(JSON, comment="答复口径说明快照")
     row_count: Mapped[int | None] = mapped_column(Integer, comment="返回行数")
     elapsed_ms: Mapped[int | None] = mapped_column(Integer, comment="总耗时(毫秒)")
     node_timings: Mapped[dict | None] = mapped_column(JSON, comment="各节点耗时(毫秒)")

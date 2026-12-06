@@ -286,11 +286,9 @@ service = MetaKnowledgeService(
 
 ---
 
-## 十、下一步（未完成的部分）
+## 十、后续链路
 
-当前链路到"字段向量写入 Qdrant"为止。接下来还要补：
+取值写 ES 与指标链路分别见：
 
-1. **写 ES**：把 `sync=true` 的字段真实取值写进 ES（`_save_value_info_to_es`、`value_es_repository`）。
-2. **指标链路**：`metrics` 的入库 + 向量化（`_save_metrics_to_meta_db`、`_save_metric_info_to_qdrant`、`metric_qdrant_repository`、`metric_info`/`column_metric` 实体/模型/映射）。
-
-这两块的 Repository 都还没写。
+- [字段值全文索引写入 ES 流程](字段值全文索引写入ES流程.md)
+- [指标向量化与入库流程](指标向量化与入库流程.md)

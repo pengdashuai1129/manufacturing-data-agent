@@ -13,6 +13,7 @@ from app.repositories.mysql.dw.dw_fact_write_repository import DWFactsWriteRepos
 from app.repositories.mysql.dw.dw_mysql_repository import json_safe_value
 from app.services import fact_derive_service as dv
 from app.services.data_quality_service import InvariantChecker, failures
+from app.services.watermark_service import invalidate_watermark_cache
 
 CURRENCIES = ("USD", "CNY")
 
@@ -126,6 +127,7 @@ class FactWriteService:
         prep = await self._prepare(payload, order_id=None, is_update=False)
         async with self._transaction():
             await self._persist(prep)
+        invalidate_watermark_cache()
         await self._log_change(prep, user)
         return self._summary(prep)
 
@@ -133,6 +135,7 @@ class FactWriteService:
         prep = await self._prepare(payload, order_id=order_id, is_update=True)
         async with self._transaction():
             await self._persist(prep)
+        invalidate_watermark_cache()
         await self._log_change(prep, user)
         return self._summary(prep)
 
@@ -162,6 +165,7 @@ class FactWriteService:
         async with self._transaction():
             for prep in prepared:
                 await self._persist(prep)
+        invalidate_watermark_cache()
         for prep in prepared:
             await self._log_change(prep, user, commit=False)
         await self.app_repo.session.commit()

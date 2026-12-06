@@ -203,7 +203,7 @@ DROP TABLE IF EXISTS dim_supplier;
 CREATE TABLE dim_supplier
 (
     supplier_id       VARCHAR(20) PRIMARY KEY COMMENT '供应商ID，主键',
-    supplier_name     VARCHAR(80) COMMENT '供应商名称（虚构）',
+    supplier_name     VARCHAR(80) COMMENT '供应商名称（示例）',
     material_category VARCHAR(20) COMMENT '主营物料类别：管材/电器件/五金件/表面处理材料/包装材料',
     region            VARCHAR(30) COMMENT '所在地',
     supplier_level    VARCHAR(5) COMMENT '供应商等级：A/B/C',

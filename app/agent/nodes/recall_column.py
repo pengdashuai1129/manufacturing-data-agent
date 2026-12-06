@@ -14,6 +14,10 @@ from app.prompt.prompt_loader import load_prompt
 
 async def recall_column(state: DataAgentState, runtime: Runtime[DataAgentContext]):
     writer = runtime.stream_writer
+    if state.get("enable_vector_recall") is False:
+        writer("跳过字段向量召回（消融）")
+        return {"retrieved_column_infos": [], "recall_scores": {}}
+
     writer("召回字段信息")
 
     query = state["query"]
